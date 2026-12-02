@@ -347,9 +347,9 @@ Scope queries with `within()`.
 **Live and in daily use. Every database file through `CATCH_UP_032` applied
 and verified (2026-12-03, `verify_catchups.sql` all 29 rows ok). J1 to J5
 complete, Rounds K to K2, the no-delete lock (§63) and discounts on the
-compose screen (§64). Deployed 2026-12-03 from the commit that added
-`db/apply.mjs`. `origin/main` is BEHIND local — not pushed; push when he
-asks.**
+compose screen (§64). Deployed 2026-12-03 as `7cb1d74` and pushed;
+anything after it on `main` is documentation only, so Settings showing
+`7cb1d74` is correct until the next deploy.**
 
 **Nothing is waiting on anybody.** 1119 tests; four fail under every
 timezone and did before §63/§64 (pending, venue — fixtures drifting past

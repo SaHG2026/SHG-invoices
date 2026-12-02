@@ -393,5 +393,25 @@ select * from (
                            and c.relkind in ('r', 'p', 'v', 'm', 'f'))
                     || ' tables and views for DELETE and TRUNCATE by anon and authenticated'
 
+
+  -- ---------------------------------------------------------------- 032 ----
+  -- A discount or refund issued with the invoice. Exactly one
+  -- create_sales_invoice, and it takes p_adjustments: two versions side by
+  -- side would make every invoice call ambiguous to PostgREST.
+  union all
+  select 29, 'CATCH_UP_032', 'invoices can be issued with a discount',
+         case when (select count(*) from pg_proc p
+                      join pg_namespace ns on ns.oid = p.pronamespace
+                     where ns.nspname = 'public'
+                       and p.proname = 'create_sales_invoice') = 1
+                   and exists (select 1 from pg_proc p
+                                 join pg_namespace ns on ns.oid = p.pronamespace
+                                where ns.nspname = 'public'
+                                  and p.proname = 'create_sales_invoice'
+                                  and pg_get_function_identity_arguments(p.oid)
+                                      = 'p_invoice jsonb, p_lines jsonb, p_adjustments jsonb')
+              then 'ok' else 'MISSING' end,
+         'without it, saving an invoice WITH a discount or refund is refused'
+
 ) checks
 order by n;

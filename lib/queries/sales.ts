@@ -130,6 +130,28 @@ export interface CreateSalesInvoiceInput {
    * `OFFLINE_SCHEMA` went to v2 for this.
    */
   lines: NewSalesLine[];
+  /**
+   * Discounts and refunds issued with it, from the compose screen. §64.
+   *
+   * OPTIONAL, and that is what spares `OFFLINE_SCHEMA` a bump: a write queued
+   * by the build before this one has no such field, and it replays exactly as
+   * it always did. Nothing already on a phone is discarded.
+   */
+  adjustments?: NewSalesAdjustment[];
+}
+
+/**
+ * One discount or refund sent with a new invoice. CATCH_UP_032.
+ *
+ * The id is generated on the client like every other row here, and the
+ * database passes each one to `add_sales_adjustment` — the same rules as the
+ * issued invoice's own panel, in the same transaction as the invoice.
+ */
+export interface NewSalesAdjustment {
+  id: string;
+  kind: 'discount' | 'refund';
+  amount_cents: number;
+  reason: string;
 }
 
 /**
@@ -154,12 +176,22 @@ export function registerSalesMutations(queryClient: QueryClient) {
      * for a second time.
      */
     mutationFn: async (input: CreateSalesInvoiceInput): Promise<SalesInvoice> => {
-      const { lines, ...invoice } = input;
+      const { lines, adjustments = [], ...invoice } = input;
 
-      const { data, error } = await supabase().rpc('create_sales_invoice', {
-        p_invoice: invoice,
-        p_lines: lines,
-      });
+      /*
+       * `p_adjustments` only when there are some. CATCH_UP_032 defaults it,
+       * so leaving it out means "none" to the new function -- and it means
+       * an invoice with no discount still saves if this build reaches a
+       * phone before that file has been run. Only one WITH a discount needs
+       * the new function, and it is refused cleanly (nothing written) rather
+       * than issued at full price.
+       */
+      const { data, error } = await supabase().rpc(
+        'create_sales_invoice',
+        adjustments.length > 0
+          ? { p_invoice: invoice, p_lines: lines, p_adjustments: adjustments }
+          : { p_invoice: invoice, p_lines: lines },
+      );
 
       if (error) throw error;
       return data as SalesInvoice;

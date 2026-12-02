@@ -7417,3 +7417,121 @@ unaffected, a phone's own push row still deletable, a table created afterwards
 refused, the wipe still empties `invoices`, and a second run is clean.
 `verify_catchups.sql` row 28 asks on every run, and says how many tables it
 searched (§62).
+
+---
+
+## 64. A discount or refund on the page where the lines are
+
+`db/CATCH_UP_032.sql` (**before the deploy**), `lib/derive/discount.ts`,
+`components/screens/ComposeSalesInvoice.tsx`, `components/ui/BottomBar.tsx`.
+2026-12-02.
+
+> *"I cant find a way to apply discount. I think its best to be able to see it
+> visibly in the same page as you add products."*
+
+J5 put discounts and refunds on the **issued** invoice's page, beneath its
+total (§53). Nobody composing an invoice is ever there. That panel stays;
+the compose screen now has a **Discount or refund** section under Other
+lines, with two buttons:
+
+- **+ Discount** — `% off` or `$ off`, then **Whole bill** or **Chosen
+  lines**, the chosen ones ticked from the lines already on the invoice.
+- **+ Refund or credit** — a free-hand description and an amount, the same
+  shape as an Other line except that it comes off. The customer's four most
+  recent invoice numbers sit under the description as one-tap starts:
+  *For DDL-0012* fills "Refund for DDL-0012".
+
+The footer shows the net, and "N lines · $X less $Y" above it once anything
+comes off.
+
+### 64.1 Not a new kind of record
+
+Each card becomes an ordinary `sales_invoice_adjustments` row. The reason
+prints after "Discount —" and is written for the customer: `10% off the
+whole bill`, `10% off Momo (pork), Achar`, `on the whole bill`, `on Achar`.
+A refund's reason is its description, as typed.
+
+So nothing downstream changed. The document, the PDF, the export and
+Receivables already show adjustments (§53.2), and one made here can be undone
+from the invoice's page like any other.
+
+**"Chosen lines" lives only in the reason.** An adjustment comes off the
+invoice's total, not off a line. The line keeps the price it was charged at,
+and the discount beneath it names the lines. Per-line discounts would have
+meant a new column on `sales_invoice_lines`, a second way for a line total to
+change, and a document whose lines no longer sum to the figure under them.
+
+### 64.2 One transaction, through the function that already had the rules
+
+`create_sales_invoice` gained `p_adjustments jsonb default '[]'` and passes
+each one to **`add_sales_adjustment`**. That function holds every rule an
+adjustment has: manager or above, more than nothing, a reason that is not
+blank, never more than is left, an activity-log line. A direct insert would
+have needed all of them restated, and the table has no write policy anyway.
+
+All of it runs in one transaction. A refund typed as 400 for 40 refuses the
+**whole invoice** with the function's own sentence. An invoice issued at full
+price because its discount failed would print the wrong total on paper
+handed to a customer, a second after Save.
+
+**The old two-argument function is dropped, not left beside it.** PostgREST
+picks a function by the names of the arguments, so with both present a call
+naming two of them is ambiguous and every invoice would fail. One function
+with a defaulted third argument answers both calls.
+
+**The app sends `p_adjustments` only when there are some.** So an invoice
+with no discount still saves if the build reaches a phone before the SQL has
+been run. Only one WITH a discount needs the new function, and it is refused
+cleanly rather than issued at full price.
+
+**`OFFLINE_SCHEMA` was not bumped.** `adjustments` is optional on the input:
+a write queued by the previous build has no such field and replays exactly as
+it always did.
+
+Proven against PGlite before sending, with 015's function and 023's table and
+function loaded first: two adjustments written and logged, a replay adds
+none, too much off leaves no invoice behind, a blank reason refused, and the
+old two-argument named call still totals correctly.
+
+### 64.3 The arithmetic
+
+`lib/derive/discount.ts`, pure, 33 tests. A percentage is parsed from its
+digits into **basis points**, never through `parseFloat`, for the reason
+`lib/money.ts` exists: `Math.round(cents × bp / 10000)` is integer
+arithmetic and rounds half up, the same way the database rounds a line.
+
+Three answers per card, because "not finished" is not "wrong". `ok`;
+`incomplete` (a muted hint, and Save refuses with "…or remove it"); `problem`
+(shown in the overdue colour straight away: over 100%, more than the lines it
+is on, not a number). Switching `%` to `$` clears the figure. "10" carried
+from 10% to $10 would quietly change what is being given away.
+
+A ticked line that is then taken off the invoice drops out of the discount
+in the same render, because the discount is worked out from the lines as
+they are now (rule 4), not from a list kept beside them.
+
+### 64.4 The running total was never on the phone
+
+Measuring the new section at 375px found something older. **The compose
+screen's "fixed" total bar was pinned to the bottom of the page, not the
+phone.** It was 1,100px below the fold on a five-product invoice and scrolled
+away with everything else.
+
+It is the trap `ConfirmDialog` and `WipeSection` already document.
+`<main class="screen-in">` keeps an identity transform after its animation
+(`fill: both`, `to { transform: none }` computes as a matrix), and a
+transformed element is the containing block for `position: fixed` children.
+Those two were portalled out; this bar never was.
+
+`components/ui/BottomBar.tsx` portals it into `document.body`. A structural
+test stands over the cause, which jsdom can check even though it cannot check
+the visual: **the bar is not inside `<main>`**. Measured afterwards: bar at
+743–812 in an 812px window, no horizontal scroll.
+
+**`PendingList`'s sticky total has the same bug** and was not touched here
+(`components/screens/PendingList.tsx`, the `fixed inset-x-0 bottom-0` bar).
+It is the same one-line move to `BottomBar`. It was left so this change stays
+about Deli, and because `test/unit/pending.test.tsx` already has a failing
+test about that very total (it fails without this change too, most likely
+fixture dates drifting past today), and that should be understood before
+the bar moves.

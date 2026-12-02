@@ -288,6 +288,26 @@ describe('preview', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Edit Flat White Mushrooms' }));
     const composeWorkingHtml = composer.container.innerHTML;
+
+    /*
+     * A third, with a discount on chosen lines and a refund open (§64). Two
+     * toggles, a five-option line list and a money field share one card at
+     * 375px -- the layout most likely to look right in a test and crowd on
+     * glass.
+     */
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Flat White Mushrooms' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ Discount' }));
+    fireEvent.change(screen.getByLabelText('Discount 1 percentage'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen lines' }));
+    fireEvent.click(screen.getByLabelText('Discount 1 on Sliced Swiss Browns'));
+    fireEvent.click(screen.getByRole('button', { name: '+ Refund or credit' }));
+    fireEvent.change(screen.getByLabelText('What refund 1 is for'), {
+      target: { value: 'Refund for DDL-0012' },
+    });
+    fireEvent.change(screen.getByLabelText('Amount of refund 1'), { target: { value: '5' } });
+    // The whole body, not the container: the total bar is portalled to
+    // document.body (`BottomBar`), so it is outside the container.
+    const composeDiscountHtml = window.document.body.innerHTML;
     composer.unmount();
 
     const css = CSS ? readFileSync(CSS, 'utf8') : '';
@@ -309,6 +329,11 @@ describe('preview', () => {
     writeFileSync(
       OUT.replace(/\.html$/, '-compose-working.html'),
       page('Compose preview, mid-docket', composeWorkingHtml),
+      'utf8',
+    );
+    writeFileSync(
+      OUT.replace(/\.html$/, '-compose-discount.html'),
+      page('Compose preview, discount and refund', composeDiscountHtml),
       'utf8',
     );
   });

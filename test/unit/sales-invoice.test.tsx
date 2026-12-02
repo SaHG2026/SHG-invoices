@@ -81,6 +81,8 @@ const mocks = vi.hoisted(() => ({
    * screen was throwing.
    */
   today: { current: null as string | null },
+  /* A customer's earlier invoices, for a refund to point at. §64. */
+  customerSales: { current: [] as unknown[] },
 }));
 
 vi.mock('@/lib/queries/session', () => ({
@@ -137,7 +139,7 @@ vi.mock('@/lib/queries/sales', () => ({
   useCreateSalesInvoice: () => ({ mutateAsync: mocks.create, mutate: mocks.create, isPending: false }),
   useSalesInvoice: () => ({ data: mocks.detail.current, isLoading: false, isError: false }),
   useOutstandingSales: () => ({ data: [] }),
-  useCustomerSales: () => ({ data: [] }),
+  useCustomerSales: () => ({ data: mocks.customerSales.current }),
   useMarkReceived: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUnmarkReceived: () => ({ mutateAsync: vi.fn(), isPending: false }),
   /* J5. The document screen carries the adjustment panel, so anything that
@@ -237,6 +239,7 @@ beforeEach(() => {
   localStorage.clear();
   mocks.create.mockResolvedValue({ id: 'si-1', invoice_number: 'DDL-0001' });
   mocks.detail.current = null;
+  mocks.customerSales.current = [];
   mocks.today.current = FIXTURE_TODAY;
   mocks.customers.current = [...CUSTOMERS];
   mocks.businesses.current = BUSINESSES;
@@ -1130,5 +1133,170 @@ describe('the printed document', () => {
     for (const token of ['undefined', 'NaN', '[object Object]', 'Invalid Date']) {
       expect(text).not.toContain(token);
     }
+  });
+});
+
+describe('a discount or refund, on the page where the lines are', () => {
+  /*
+   * §64. Reported: "I cant find a way to apply discount." It existed only on
+   * the issued invoice's page. These stand over the version on the compose
+   * screen: the footer moves with it, and what is SENT is exactly what the
+   * cards showed -- the printed invoice is built from what was sent.
+   */
+  function withMomoAndAchar() {
+    compose();
+    fireEvent.change(screen.getByLabelText('Customer'), { target: { value: 'c-1' } });
+    // Two Momo at $25.00 and one Achar at $8.99: $58.99.
+    fireEvent.click(screen.getByLabelText('One more Momo (pork)'));
+    fireEvent.click(screen.getByLabelText('One more Momo (pork)'));
+    fireEvent.click(screen.getByLabelText('One more Achar'));
+  }
+
+  function save() {
+    fireEvent.click(screen.getByRole('button', { name: 'Save & print' }));
+  }
+
+  it('is offered under the lines, and adds nothing until asked', () => {
+    withMomoAndAchar();
+    expect(screen.getByRole('heading', { name: 'Discount or refund' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Discount' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ Refund or credit' })).toBeInTheDocument();
+    expect(runningTotal()).toBe(formatCents(5_899));
+  });
+
+  it('takes a percentage off the whole bill, and the footer follows', async () => {
+    withMomoAndAchar();
+    fireEvent.click(screen.getByRole('button', { name: '+ Discount' }));
+    fireEvent.change(screen.getByLabelText('Discount 1 percentage'), { target: { value: '10' } });
+
+    // 10% of $58.99 is $5.899, which rounds to $5.90.
+    expect(screen.getByText('−$5.90')).toBeInTheDocument();
+    expect(runningTotal()).toBe(formatCents(5_309));
+
+    save();
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    const sent = mocks.create.mock.calls[0]![0];
+    expect(sent.adjustments).toEqual([
+      expect.objectContaining({ kind: 'discount', amount_cents: 590, reason: '10% off the whole bill' }),
+    ]);
+    // Generated here, so a replayed write is the same row.
+    expect(sent.adjustments[0].id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('takes dollars off only the line ticked, and names it', async () => {
+    withMomoAndAchar();
+    fireEvent.click(screen.getByRole('button', { name: '+ Discount' }));
+    fireEvent.click(screen.getByRole('button', { name: '$ off' }));
+    fireEvent.change(screen.getByLabelText('Discount 1 amount'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen lines' }));
+
+    // Nothing ticked yet, so it says what it needs rather than guessing.
+    expect(screen.getByText('Tick the lines this discount is for.')).toBeInTheDocument();
+    expect(runningTotal()).toBe(formatCents(5_899));
+
+    fireEvent.click(screen.getByLabelText('Discount 1 on Achar'));
+    expect(runningTotal()).toBe(formatCents(5_699));
+
+    save();
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(mocks.create.mock.calls[0]![0].adjustments).toEqual([
+      expect.objectContaining({ kind: 'discount', amount_cents: 200, reason: 'on Achar' }),
+    ]);
+  });
+
+  it('does not carry a figure from % to $, which would change what is given away', () => {
+    withMomoAndAchar();
+    fireEvent.click(screen.getByRole('button', { name: '+ Discount' }));
+    fireEvent.change(screen.getByLabelText('Discount 1 percentage'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: '$ off' }));
+    expect(screen.getByLabelText('Discount 1 amount')).toHaveValue('');
+  });
+
+  it('takes a refund off, described as typed', async () => {
+    withMomoAndAchar();
+    fireEvent.click(screen.getByRole('button', { name: '+ Refund or credit' }));
+    fireEvent.change(screen.getByLabelText('What refund 1 is for'), {
+      target: { value: 'Credit for a short delivery' },
+    });
+    fireEvent.change(screen.getByLabelText('Amount of refund 1'), { target: { value: '8.99' } });
+    expect(runningTotal()).toBe(formatCents(5_000));
+
+    save();
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(mocks.create.mock.calls[0]![0].adjustments).toEqual([
+      expect.objectContaining({
+        kind: 'refund',
+        amount_cents: 899,
+        reason: 'Credit for a short delivery',
+      }),
+    ]);
+  });
+
+  it("offers the customer's recent invoice numbers to refund against", () => {
+    mocks.customerSales.current = [
+      { invoice_number: 'DDL-0011', invoice_date: '2026-11-01', status: 'unpaid' },
+      { invoice_number: 'DDL-0012', invoice_date: '2026-11-20', status: 'paid' },
+      { invoice_number: 'DDL-0009', invoice_date: '2026-10-01', status: 'void' },
+    ];
+    withMomoAndAchar();
+    fireEvent.click(screen.getByRole('button', { name: '+ Refund or credit' }));
+
+    const chips = screen.getAllByRole('button', { name: /^For DDL-/ }).map((chip) => chip.textContent);
+    // Newest first, and never a voided one.
+    expect(chips).toEqual(['For DDL-0012', 'For DDL-0011']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'For DDL-0012' }));
+    expect(screen.getByLabelText('What refund 1 is for')).toHaveValue('Refund for DDL-0012');
+  });
+
+  it('refuses to save with an unfinished card, and writes nothing', async () => {
+    withMomoAndAchar();
+    fireEvent.click(screen.getByRole('button', { name: '+ Discount' }));
+    save();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Or remove it if it isn’t needed/);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses to take off more than the invoice, and writes nothing', async () => {
+    withMomoAndAchar();
+    fireEvent.click(screen.getByRole('button', { name: '+ Refund or credit' }));
+    fireEvent.change(screen.getByLabelText('What refund 1 is for'), { target: { value: 'x' } });
+    fireEvent.change(screen.getByLabelText('Amount of refund 1'), { target: { value: '100' } });
+
+    // The footer never shows a minus total.
+    expect(runningTotal()).toBe(formatCents(0));
+
+    save();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/more than the invoice/);
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('sends no adjustments at all when there are none', async () => {
+    withMomoAndAchar();
+    fireEvent.click(screen.getByRole('button', { name: '+ Discount' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    save();
+
+    await waitFor(() => expect(mocks.create).toHaveBeenCalled());
+    expect(mocks.create.mock.calls[0]![0].adjustments).toEqual([]);
+  });
+});
+
+describe('the running total stays on the phone, not the page', () => {
+  /*
+   * `<main class="screen-in">` keeps an identity transform after its
+   * animation, which makes it the containing block for anything `fixed`
+   * inside it -- so a bar written inside the screen was pinned to the bottom
+   * of the PAGE, 1,100px below the fold on a five-product invoice. jsdom does
+   * no layout, so the visual fact cannot be asserted here; the structural
+   * one can, and it is the cause: the bar must not be inside <main>. §64.
+   */
+  it('is rendered outside the animated screen', () => {
+    compose();
+    const footer = window.document.querySelector('.fixed.inset-x-0.bottom-0');
+    expect(footer).not.toBeNull();
+    expect(footer!.closest('main')).toBeNull();
+    expect(within(footer as HTMLElement).getByRole('button', { name: 'Save & print' })).toBeInTheDocument();
   });
 });

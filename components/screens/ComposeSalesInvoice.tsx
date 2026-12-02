@@ -5,12 +5,27 @@ import { useRouter } from 'next/navigation';
 import type { Route } from 'next';
 import { AppChrome } from '@/components/app/AppChrome';
 import { useToast } from '@/components/ui/Toast';
+import { BottomBar } from '@/components/ui/BottomBar';
 import { useSydneyToday } from '@/hooks/use-sydney-today';
 import { useCurrentProfile } from '@/lib/queries/session';
 import { useBusinesses } from '@/lib/queries/reference';
 import { optimisticCustomer, useCreateCustomer, useCustomers } from '@/lib/queries/customers';
 import { useProducts, useCreateProduct, useUpdateProduct } from '@/lib/queries/products';
-import { useCreateSalesInvoice, type NewSalesLine } from '@/lib/queries/sales';
+import {
+  useCreateSalesInvoice,
+  useCustomerSales,
+  type NewSalesAdjustment,
+  type NewSalesLine,
+} from '@/lib/queries/sales';
+import {
+  evaluateDiscount,
+  evaluateRefund,
+  totalOffCents,
+  type DiscountDraft,
+  type DraftResult,
+  type PricedLine,
+  type RefundDraft,
+} from '@/lib/derive/discount';
 import { submitWrite, writeFailureMessage } from '@/lib/offline/submit';
 import { addDays, formatDay, isDateStr, type DateStr } from '@/lib/date';
 import { centsToInputValue, formatCents, parseAmountToCents } from '@/lib/money';
@@ -174,6 +189,16 @@ export function ComposeSalesInvoice({
   const [dueDateOn, setDueDateOn] = useState(false);
   const [note, setNote] = useState('');
   const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
+  /*
+   * Discounts and refunds, as drafts. §64.
+   *
+   * Two arrays rather than one list with a kind, because the two cards ask
+   * different questions -- a discount needs a mode and the lines it is for,
+   * a refund needs what it is for -- and a union every render has to narrow
+   * is a shape that lets one card hold the other's fields.
+   */
+  const [discounts, setDiscounts] = useState<DiscountDraft[]>([]);
+  const [refunds, setRefunds] = useState<RefundDraft[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
@@ -265,6 +290,46 @@ export function ComposeSalesInvoice({
 
   const chargeable = priced.filter((entry) => entry.complete);
   const total = sumLineTotals(chargeable);
+
+  /*
+   * What comes off, from the same array the lines render -- rule 4. A
+   * discount on "the lines ticked" is worked out from the lines as they are
+   * NOW, so taking a product off the invoice takes it out of the discount in
+   * the same render rather than leaving a figure computed from a line that
+   * is gone.
+   */
+  const pricedLines: PricedLine[] = chargeable.map((entry) => ({
+    key: entry.line.key,
+    description: entry.line.description.trim(),
+    line_total_cents: entry.line_total_cents,
+  }));
+  const discountResults = discounts.map((discount) => evaluateDiscount(discount, pricedLines));
+  const refundResults = refunds.map((refund) => evaluateRefund(refund));
+  const takenOff = totalOffCents([...discountResults, ...refundResults]);
+  /*
+   * Never shown below zero. The database refuses an invoice whose discounts
+   * come to more than it (`add_sales_adjustment`), and so does Save, with a
+   * sentence -- this only keeps the footer from printing a minus total while
+   * somebody is still typing.
+   */
+  const net = Math.max(0, total - takenOff);
+  const tooMuchOff = takenOff > total;
+
+  const { data: customerSales = [] } = useCustomerSales(customerId);
+  /*
+   * The customer's last few invoice numbers, newest first, for a refund to
+   * point at. Sorted here by the date on the invoice rather than trusting the
+   * query's order, which is by due date -- and most of Deli's have none.
+   */
+  const recentNumbers = useMemo(
+    () =>
+      [...customerSales]
+        .filter((sale) => sale.invoice_number !== null && sale.status !== 'void')
+        .sort((a, b) => (a.invoice_date < b.invoice_date ? 1 : a.invoice_date > b.invoice_date ? -1 : 0))
+        .slice(0, 4)
+        .map((sale) => sale.invoice_number!),
+    [customerSales],
+  );
 
   /**
    * The lines that are not a product — the "anything else" section.
@@ -452,6 +517,42 @@ export function ComposeSalesInvoice({
       return;
     }
 
+    /*
+     * A discount or refund card that is open is one somebody meant. Saving
+     * past an unfinished one would issue the invoice at a price nobody
+     * agreed to, so every card must be complete or removed.
+     */
+    const unfinished = [...discountResults, ...refundResults].find(
+      (result): result is Exclude<DraftResult, { kind: 'ok' }> => result.kind !== 'ok',
+    );
+    if (unfinished) {
+      setError(
+        unfinished.kind === 'problem'
+          ? unfinished.message
+          : `${unfinished.hint} Or remove it if it isn’t needed.`,
+      );
+      return;
+    }
+    if (tooMuchOff) {
+      setError(
+        `Discounts and refunds come to ${formatCents(takenOff)}, more than the invoice (${formatCents(total)}).`,
+      );
+      return;
+    }
+
+    /*
+     * Discounts first, then refunds, each in the order it was added -- the
+     * order they print in on the invoice.
+     */
+    const adjustments: NewSalesAdjustment[] = [
+      ...discountResults.map((result) => ({ kind: 'discount' as const, result })),
+      ...refundResults.map((result) => ({ kind: 'refund' as const, result })),
+    ].flatMap(({ kind, result }) =>
+      result.kind === 'ok'
+        ? [{ id: crypto.randomUUID(), kind, amount_cents: result.cents, reason: result.reason }]
+        : [],
+    );
+
     const payload: NewSalesLine[] = chargeable.map((entry) => ({
       product_id: entry.line.productId,
       description: entry.line.description.trim(),
@@ -479,6 +580,7 @@ export function ComposeSalesInvoice({
       note: note.trim() || null,
       created_by: profile.id,
       lines: payload,
+      adjustments,
     });
 
     if (outcome.kind === 'failed') {
@@ -503,7 +605,7 @@ export function ComposeSalesInvoice({
       return;
     }
 
-    toast.show(`Invoice ${outcome.data.invoice_number ?? ''} — ${formatCents(total)}`.trim());
+    toast.show(`Invoice ${outcome.data.invoice_number ?? ''} — ${formatCents(net)}`.trim());
     router.push(`/sales/${id}/print` as Route);
   }
 
@@ -975,6 +1077,97 @@ export function ComposeSalesInvoice({
         + Add another line
       </button>
 
+      {/* ---------------------------------------------------------------- *
+        Discounts and refunds, on the page where the lines are. §64.
+
+        Reported: "I cant find a way to apply discount." It existed, on the
+        issued invoice's page under its total, which is a place nobody
+        composing an invoice ever is. So it is here too, directly under the
+        lines it comes off, and the footer total moves with it.
+       * ---------------------------------------------------------------- */}
+      <h2 className="text-h2 mb-1 text-ink">Discount or refund</h2>
+      <p className="mb-2 text-sm text-muted">
+        Comes off the total, and prints on the invoice with what it’s for.
+      </p>
+
+      {discounts.length + refunds.length > 0 ? (
+        <ul className="mb-3 flex flex-col gap-2">
+          {discounts.map((discount, index) => (
+            <DiscountCard
+              key={discount.key}
+              number={index + 1}
+              discount={discount}
+              result={discountResults[index]!}
+              lines={pricedLines}
+              onChange={(changes) =>
+                setDiscounts((current) =>
+                  current.map((entry) =>
+                    entry.key === discount.key ? { ...entry, ...changes } : entry,
+                  ),
+                )
+              }
+              onRemove={() =>
+                setDiscounts((current) => current.filter((entry) => entry.key !== discount.key))
+              }
+            />
+          ))}
+          {refunds.map((refund, index) => (
+            <RefundCard
+              key={refund.key}
+              number={index + 1}
+              refund={refund}
+              result={refundResults[index]!}
+              recentNumbers={recentNumbers}
+              onChange={(changes) =>
+                setRefunds((current) =>
+                  current.map((entry) => (entry.key === refund.key ? { ...entry, ...changes } : entry)),
+                )
+              }
+              onRemove={() =>
+                setRefunds((current) => current.filter((entry) => entry.key !== refund.key))
+              }
+            />
+          ))}
+        </ul>
+      ) : null}
+
+      {tooMuchOff ? (
+        <p
+          className="mb-3 rounded-sm px-3 py-2 text-sm"
+          style={{ backgroundColor: 'var(--spine-overdue-bg)', color: 'var(--spine-overdue)' }}
+        >
+          That’s {formatCents(takenOff)} off an invoice of {formatCents(total)}. It can come down to
+          nothing, not below it.
+        </p>
+      ) : null}
+
+      <div className="mb-6 grid grid-cols-2 gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            setDiscounts((current) => [
+              ...current,
+              { key: crypto.randomUUID(), mode: 'percent', value: '', scope: 'all', lineKeys: [] },
+            ])
+          }
+          className="touch rounded-sm border border-hairline bg-card text-sm text-action"
+        >
+          + Discount
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            setRefunds((current) => [
+              ...current,
+              { key: crypto.randomUUID(), description: '', amount: '' },
+            ])
+          }
+          className="touch rounded-sm border border-hairline bg-card text-sm text-action"
+        >
+          + Refund or credit
+        </button>
+      </div>
+
       <label className="mb-4 block">
         <span className="mb-1 block text-xs uppercase tracking-widest text-muted">Note</span>
         <textarea
@@ -1003,17 +1196,26 @@ export function ComposeSalesInvoice({
         number change is the point of the screen, so it stays on screen while
         you scroll. It is truer here, because this figure is about to be
         printed.
+
+        Through `BottomBar`, into document.body: written inline here it was
+        pinned to the bottom of the PAGE, not the phone, by the transform
+        `<main class="screen-in">` keeps. §64.
       */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-edge bg-card"
-        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
-      >
+      <BottomBar>
         <div className="mx-auto flex max-w-[560px] items-center gap-3 px-4 py-3">
           <span className="min-w-0 flex-1">
-            <span className="block text-xs uppercase tracking-widest text-muted">
+            <span className="block truncate text-xs uppercase tracking-widest text-muted">
               {chargeable.length} line{chargeable.length === 1 ? '' : 's'}
+              {/* Only once something comes off. "less $0.00" under every
+                  invoice is a feature announcing itself (§53.2). */}
+              {/* Plain text in this one span, not a span of its own: the
+                  figure below is the only thing in the footer that starts
+                  with "$", which is how a person (and a test) finds it. */}
+              {takenOff > 0
+                ? ` · ${formatCents(total)} less ${formatCents(takenOff)}`
+                : null}
             </span>
-            <span className="money block text-h2 text-ink">{formatCents(total)}</span>
+            <span className="money block text-h2 text-ink">{formatCents(net)}</span>
           </span>
           <button
             type="button"
@@ -1024,7 +1226,7 @@ export function ComposeSalesInvoice({
             {busy ? 'Saving…' : 'Save & print'}
           </button>
         </div>
-      </div>
+      </BottomBar>
 
       <div aria-hidden className="h-24" />
     </AppChrome>
@@ -1216,6 +1418,286 @@ function NewProductForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * What a card comes to, or why it does not come to anything yet.
+ *
+ * Problem in the overdue colour, straight away — a percentage over 100 is
+ * wrong the moment it is typed. Incomplete in muted text: it is a prompt, not
+ * a complaint, and Save is where an unfinished card is finally refused.
+ */
+function CardFooter({ result }: { result: DraftResult }) {
+  if (result.kind === 'ok') return null;
+  return result.kind === 'problem' ? (
+    <p className="mt-2 text-sm" style={{ color: 'var(--spine-overdue)' }}>
+      {result.message}
+    </p>
+  ) : (
+    <p className="mt-2 text-xs text-muted">{result.hint}</p>
+  );
+}
+
+/** The figure on the right of a card: what comes off, or a dash. */
+function OffFigure({ result }: { result: DraftResult }) {
+  return (
+    <span className="money w-20 shrink-0 text-right text-sm font-medium text-ink">
+      {result.kind === 'ok' ? `−${formatCents(result.cents)}` : '—'}
+    </span>
+  );
+}
+
+/**
+ * A two-way choice drawn as one control.
+ *
+ * Buttons with `aria-pressed` rather than radio inputs, because the two
+ * halves are the targets — 44px each, the whole width between them — and a
+ * radio's circle is not something a thumb hits on a counter.
+ */
+function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="flex rounded-sm border border-hairline p-0.5">
+      {options.map((option) => {
+        const on = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(option.value)}
+            className={`touch flex-1 rounded-sm text-sm ${on ? 'font-medium text-action-text' : 'text-muted'}`}
+            style={on ? { backgroundColor: 'var(--action)' } : undefined}
+          >
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * One discount: how much, and what it comes off.
+ *
+ * Read top to bottom it is the sentence somebody would say at the counter:
+ * "ten percent off — the whole bill", or "five dollars off — the momo".
+ */
+function DiscountCard({
+  number,
+  discount,
+  result,
+  lines,
+  onChange,
+  onRemove,
+}: {
+  number: number;
+  discount: DiscountDraft;
+  result: DraftResult;
+  lines: readonly PricedLine[];
+  onChange: (changes: Partial<DiscountDraft>) => void;
+  onRemove: () => void;
+}) {
+  const percent = discount.mode === 'percent';
+  const chosen = new Set(discount.lineKeys);
+
+  return (
+    <li className="panel-in rounded-sm border border-edge bg-card p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs uppercase tracking-widest text-muted">Discount {number}</span>
+        <button type="button" onClick={onRemove} className="touch px-2 text-sm text-muted">
+          Remove
+        </button>
+      </div>
+
+      <Segmented
+        label={`Discount ${number} kind`}
+        value={discount.mode}
+        options={[
+          { value: 'percent', label: '% off' },
+          { value: 'amount', label: '$ off' },
+        ]}
+        // The number typed meant something in the other mode; carrying "10"
+        // from 10% to $10 would quietly change what is being given away.
+        onChange={(mode) => onChange({ mode, value: mode === discount.mode ? discount.value : '' })}
+      />
+
+      <div className="mt-2 flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center rounded-sm border border-hairline bg-card">
+          {percent ? null : (
+            <span className="money pl-2 text-base text-muted" style={{ textAlign: 'left' }}>
+              $
+            </span>
+          )}
+          <input
+            aria-label={percent ? `Discount ${number} percentage` : `Discount ${number} amount`}
+            value={discount.value}
+            inputMode="decimal"
+            onChange={(event) => onChange({ value: event.target.value })}
+            placeholder={percent ? '10' : '0.00'}
+            className="money touch w-full bg-transparent px-2 text-base text-ink outline-none"
+            style={{ textAlign: 'left' }}
+          />
+          {percent ? <span className="pr-3 text-base text-muted">%</span> : null}
+        </div>
+        <OffFigure result={result} />
+      </div>
+
+      <p className="mb-1 mt-3 text-xs uppercase tracking-widest text-muted">Off</p>
+      <Segmented
+        label={`Discount ${number} applies to`}
+        value={discount.scope}
+        options={[
+          { value: 'all', label: 'Whole bill' },
+          { value: 'some', label: 'Chosen lines' },
+        ]}
+        onChange={(scope) => onChange({ scope })}
+      />
+
+      {discount.scope === 'some' ? (
+        lines.length === 0 ? (
+          <p className="mt-2 text-xs text-muted">Put something on the invoice first.</p>
+        ) : (
+          /*
+           * Every complete line, as a toggle. Taps, not a picker: the lines
+           * are already on screen above, so the choice is "which of these",
+           * and a native select would hide them behind a sheet.
+           */
+          <ul className="mt-2 flex flex-col gap-1">
+            {lines.map((line) => {
+              const on = chosen.has(line.key);
+              return (
+                <li key={line.key}>
+                  <button
+                    type="button"
+                    aria-pressed={on}
+                    aria-label={`Discount ${number} on ${line.description}`}
+                    onClick={() =>
+                      onChange({
+                        lineKeys: on
+                          ? discount.lineKeys.filter((key) => key !== line.key)
+                          : [...discount.lineKeys, line.key],
+                      })
+                    }
+                    className={`touch flex w-full items-center gap-2 rounded-sm border px-3 text-left text-sm ${
+                      on ? 'border-action text-ink' : 'border-hairline text-muted'
+                    }`}
+                    style={on ? { backgroundColor: 'var(--action-bg)' } : undefined}
+                  >
+                    <span
+                      aria-hidden
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-sm border text-xs ${
+                        on ? 'border-action text-action-text' : 'border-hairline'
+                      }`}
+                      style={on ? { backgroundColor: 'var(--action)' } : undefined}
+                    >
+                      {on ? '✓' : ''}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{line.description}</span>
+                    <span className="money shrink-0">{formatCents(line.line_total_cents)}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )
+      ) : null}
+
+      <CardFooter result={result} />
+    </li>
+  );
+}
+
+/**
+ * One refund or credit: what it is for, and how much.
+ *
+ * The same shape as an Other line, as asked — a description and a figure —
+ * except the figure comes off. The description prints on the invoice exactly
+ * as typed, so it is free hand; the customer's recent invoice numbers sit
+ * underneath as one-tap starts for the common case, "Refund for DDL-0012".
+ */
+function RefundCard({
+  number,
+  refund,
+  result,
+  recentNumbers,
+  onChange,
+  onRemove,
+}: {
+  number: number;
+  refund: RefundDraft;
+  result: DraftResult;
+  recentNumbers: readonly string[];
+  onChange: (changes: Partial<RefundDraft>) => void;
+  onRemove: () => void;
+}) {
+  const field =
+    'touch w-full rounded-sm border border-hairline bg-card px-3 text-base text-ink outline-none focus:border-action';
+
+  return (
+    <li className="panel-in rounded-sm border border-edge bg-card p-3">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs uppercase tracking-widest text-muted">
+          Refund or credit {number}
+        </span>
+        <button type="button" onClick={onRemove} className="touch px-2 text-sm text-muted">
+          Remove
+        </button>
+      </div>
+
+      <input
+        aria-label={`What refund ${number} is for`}
+        value={refund.description}
+        onChange={(event) => onChange({ description: event.target.value })}
+        placeholder="What it’s for, like Refund for DDL-0012"
+        className={`mb-2 ${field}`}
+      />
+
+      {recentNumbers.length > 0 ? (
+        <div className="mb-2 flex flex-wrap gap-1">
+          {recentNumbers.map((invoiceNumber) => (
+            <button
+              key={invoiceNumber}
+              type="button"
+              onClick={() => onChange({ description: `Refund for ${invoiceNumber}` })}
+              className="touch rounded-full border border-hairline bg-card px-3 text-xs text-muted"
+            >
+              For {invoiceNumber}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center rounded-sm border border-hairline bg-card">
+          <span className="money pl-2 text-base text-muted" style={{ textAlign: 'left' }}>
+            $
+          </span>
+          <input
+            aria-label={`Amount of refund ${number}`}
+            value={refund.amount}
+            inputMode="decimal"
+            onChange={(event) => onChange({ amount: event.target.value })}
+            placeholder="0.00"
+            className="money touch w-full bg-transparent px-1 text-base text-ink outline-none"
+            style={{ textAlign: 'left' }}
+          />
+        </div>
+        <OffFigure result={result} />
+      </div>
+
+      <CardFooter result={result} />
+    </li>
   );
 }
 

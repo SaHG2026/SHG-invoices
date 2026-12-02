@@ -366,5 +366,32 @@ select * from (
               then 'MISSING' else 'ok' end,
          'a bare delete is refused by the safeupdate guard and the wipe cannot run'
 
+
+  -- ---------------------------------------------------------------- 031 ----
+  -- Nobody deletes a row except the wipe. DELETE and TRUNCATE were taken away
+  -- from the app's roles on every table and view, push_subscriptions' DELETE
+  -- for a signed-in phone excepted. Says how many it SEARCHED, not only what
+  -- it found (§62): "none" over zero tables is true and says nothing.
+  union all
+  select 28, 'CATCH_UP_031', 'only the wipe can delete',
+         case when exists (
+                select 1
+                  from pg_class c
+                  join pg_namespace ns on ns.oid = c.relnamespace
+                  cross join (values ('anon'), ('authenticated')) as g(role)
+                 where ns.nspname = 'public'
+                   and c.relkind in ('r', 'p', 'v', 'm', 'f')
+                   and (   (has_table_privilege(g.role, c.oid, 'DELETE')
+                            and not (c.relname = 'push_subscriptions'
+                                     and g.role = 'authenticated'))
+                        or has_table_privilege(g.role, c.oid, 'TRUNCATE')))
+              then 'MISSING' else 'ok' end,
+         'checked ' || (select count(*)::text
+                          from pg_class c
+                          join pg_namespace ns on ns.oid = c.relnamespace
+                         where ns.nspname = 'public'
+                           and c.relkind in ('r', 'p', 'v', 'm', 'f'))
+                    || ' tables and views for DELETE and TRUNCATE by anon and authenticated'
+
 ) checks
 order by n;

@@ -42,6 +42,7 @@ it end to end. Grep for the section you need:
 | Why a migration's notices are never read | §59 |
 | The Review screen's create control, and the year-old test flake | §60 |
 | The wipe, and Supabase's safeupdate guard | §61 |
+| Nobody deletes a row except the wipe — CATCH_UP_031 | §63 |
 | The audit from scratch, and what it found | §43 |
 
 ---
@@ -209,7 +210,8 @@ SQL editor.
 
 - `db/migrations/` is the source of truth for a fresh install
 - `db/CATCH_UP_0NN.sql` are deltas already sent and applied — **001 to 030,
-  all applied.** 028 repaired the missing "Supplier not listed" row and 029
+  all applied. `CATCH_UP_031` (no deletes, §63) is written and NOT YET
+  APPLIED** — any time, no deploy goes with it. 028 repaired the missing "Supplier not listed" row and 029
   made it an invariant a wipe cannot lose. Its diagnosis of WHY it was missing
   was printed with `raise notice` and is therefore lost — §59
 - Write a new `CATCH_UP`, send it with `SendUserFile`, make it **idempotent**
@@ -447,13 +449,19 @@ Deactivating covers the real need, and the client agreed.
 
 ## 7. What is still open
 
-**Nothing is blocking.** Everything through `CATCH_UP_030` is applied, `npm
+**One file waiting: `CATCH_UP_031`** (2026-12-02) takes DELETE and TRUNCATE
+away from every app role, closing §33.1's "deletion possible outside the app"
+at the client's request. Paste it into the SQL editor; its last table should
+be four `ok`. No deploy goes with it. §63.
+
+**Nothing else is blocking.** Everything through `CATCH_UP_030` is applied, `npm
 audit` is clean, and 1062 tests pass under three timezones. Live at
 `916c2a1`, and `origin/main` matches.
 
 **Confirm the database with `db/verify_catchups.sql`.** Paste it into the
 Supabase SQL editor — it returns a table, which is the only thing that editor
-shows (§59). Twenty-seven rows: every migration 001–030 it can see, the
+shows (§59). Twenty-eight rows (row 28 is `CATCH_UP_031`, MISSING until it
+is applied): every migration 001–030 it can see, the
 placeholder supplier by name, what is filed against it, who can sign in, and
 who the daily reminder reaches. Last full run 2026-09-11: **every row `ok`**,
 two `info`.
@@ -557,6 +565,7 @@ Written for that, because it is the next thing planned.
 | **The venue fence AND its gate** | `node db/verify_staff.mjs` — **all pass**, 2026-09-11, as `gmp@shg.com`. §54's note explains why it must be run as Parramatta, not Hurstville |
 | **Every migration applied** | `node db/verify_catchups.mjs` for what is visible from outside, then **`db/verify_catchups.sql` in the SQL editor** for the rest — 27 rows, clean through `CATCH_UP_030`, 2026-09-11 |
 | **Schema, functions, policies** | `db/verify_schema.sql`, pasted into the Supabase SQL editor. **Re-run it — the last run predates `CATCH_UP_025`**, so `set_user_active`, `find_duplicate_invoices_assistant` and `ensure_placeholder_supplier` are not in that output |
+| **Nobody but the wipe can delete** | `CATCH_UP_031`, tested against PGlite before sending; once applied, `verify_catchups.sql` row 28. §63 |
 | **Dependencies** | `npm audit` — 0 vulnerabilities, Next 16 and vitest 5 |
 | **The assistant tier** | 8 policies, 6 read and 2 insert, and nothing that can UPDATE or DELETE. Confirmed in a live schema dump. §52.3 |
 | **The workbook and the zip** | opened with Python's `zipfile` and `ElementTree`; the money column sums. §50.3 |
@@ -584,7 +593,8 @@ Not in the policies — those are measured. It is in these:
 
 ### What must NOT be reported as findings
 
-**§33.1's ten accepted risks.** No backups, deletion possible outside the app,
+**§33.1's accepted risks** (deletion outside the app is closed by
+`CATCH_UP_031`, §63, once applied). No backups,
 `paid_by` forgeable by a crafted request, staff photographs at public urls, no
 bucket size limit. The client weighed each on his own reframing — *"this is
 meant to be just an advanced interactive notes"* — and accepted them. They are

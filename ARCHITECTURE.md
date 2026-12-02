@@ -2492,7 +2492,7 @@ the findings should be read against that:
 | Finding | Accepted because |
 |---|---|
 | No confirmed backup plan | The records exist elsewhere. Losing this database costs the reminders, not the accounts. |
-| Deletion possible outside the app | The app offers no delete path and never will, and only the client reaches Supabase. Deleting via a crafted request needs skill and intent none of the three has. |
+| Deletion possible outside the app | The app offers no delete path and never will, and only the client reaches Supabase. Deleting via a crafted request needs skill and intent none of the three has. **Closed 2026-12-02 by CATCH_UP_031 (§63)** — no app role holds DELETE any more. |
 | `paid_by` forgeable by a direct request | Same reasoning, and the activity log takes its actor from the session, so the truth survives regardless. |
 | Staff photographs at public, guessable urls | Four headshots of people who run shops. Asked explicitly; answered explicitly. |
 | No bucket-level size or type limit | Only the builder can upload at all. |
@@ -7374,3 +7374,46 @@ The common shape: **absence is the same observable as success**, and only
 naming the denominator tells them apart.
 
 > Make a check say what it searched, not just what it found.
+
+---
+
+## 63. Nobody deletes a row except the wipe
+
+`db/CATCH_UP_031.sql`, 2026-12-02. **Not yet applied** when written.
+
+§33.1 accepted "deletion possible outside the app": `member_all` is `for all`,
+and `for all` includes DELETE, so an owner, manager or builder could delete
+rows with a hand-crafted request even though no screen offers it. Asked again
+after a long gap, the client chose to close it.
+
+**A privilege, not a policy.** DELETE and TRUNCATE were revoked from `anon`
+and `authenticated` on every table and view in `public`, found from the
+catalogue rather than a list. A missing privilege is checked before any
+policy, so the seven `for all` policies were left exactly as they were —
+rewriting them as twenty-one narrower ones would be twenty-one chances to get
+one wrong on a live database. TRUNCATE went too because it ignores RLS
+entirely and nothing uses it.
+
+**Kept, on purpose:**
+- `wipe_everything` — SECURITY DEFINER, so it runs as its owner, which owns
+  the tables and was not touched. The file raises if that owner ever loses
+  DELETE on `invoices`.
+- `push_subscriptions` DELETE for `authenticated` — turning push off in
+  Settings deletes the phone's own row (`lib/queries/push.ts`), and that is
+  the app's only client-side `.delete()`.
+- Storage (logos, photographs) — not a table; §30.2.
+
+**Tables created later** are born without DELETE: the file changes the
+default privileges in `public` for the account that runs the SQL editor. A
+future table that really needs delete must grant it by name — an allowlist,
+like every role check here.
+
+**What this does not cover:** anybody signed in to the Supabase dashboard.
+That is the owner's account; its protection is its password.
+
+Proven before sending against PGlite with Supabase-shaped roles and default
+grants: deletes and truncates refused for both roles, insert and update
+unaffected, a phone's own push row still deletable, a table created afterwards
+refused, the wipe still empties `invoices`, and a second run is clean.
+`verify_catchups.sql` row 28 asks on every run, and says how many tables it
+searched (§62).

@@ -69,6 +69,8 @@ GM), Rabindra (builder — maintains the app, out of every list and both
 notification audiences, access untouched). Plus shop logins GMP and GMH, role
 `staff`, and a third, **Test Shop, suspended**.
 
+**2026-12-03: Sujan is a manager again**, so he can edit invoices (asked for to take work off Mani; the owner changed it in Settings, no code). The paragraph below is history.
+
 **Sujan is an assistant now, and that is a bigger change than a label.** §7
 item 7 records that Sujan is one of only three accounts that has ever signed
 in, so the tier §52 built for a hypothetical person is now held by the app's
@@ -206,22 +208,46 @@ run, and that ordering has mattered twice.
 
 ### Database changes
 
-There is no migration CLI. **The client applies SQL by hand** in the Supabase
-SQL editor.
+**Claude applies them now, from the laptop, with `db/apply.mjs`** — since
+2026-12-03, at his request (*"I have gotten used to claude deploying and
+releasing stuffs for me in Pluto. could we do that here as well?"*). He
+forgets the manual routine between visits and had been pressing Commit with
+two files unapplied. **Still ask his OK before each real run**, then:
 
+```bash
+node db/apply.mjs db/CATCH_UP_0NN.sql --rehearse     # real data, rolled back, nothing kept
+node db/apply.mjs db/CATCH_UP_0NN.sql                # for real, one transaction
+node db/apply.mjs db/verify_catchups.sql --read-only # every row ok?
+node db/verify_rls.mjs                               # the anon key still sees nothing
+```
+
+- **The connection string lives OUTSIDE the project**, in
+  `%USERPROFILE%\.shg\db.url` (one line), with Supabase's root certificate
+  beside it as `supabase-ca.crt`. Never move either into this folder: `vercel
+  deploy` uploads the folder (no `.vercelignore`) and git is one `add -A`
+  away. **Never open, print or edit `db.url`** — that is his password. If it
+  must change, he resets it in Supabase (Project Settings > Database > Reset
+  password) and runs the one-line PowerShell in the 2026-12-03 session that
+  rewrites `db.url` from a hidden prompt; do not ask him to paste it in chat.
+- **Port 6543, not 5432.** The Connect panel shows the session pooler on
+  5432; from this laptop it resets every connection. The script forces 6543
+  (transaction pooler) for the pooler host. Same database.
+- TLS is verified against the certificate; the script refuses without it.
+- **It prints `RAISE NOTICE`**, which the SQL editor swallowed (§59).
+- It refuses `RESET`/`WIPE` files outright, except as a rehearsal.
+- **A real run appends to `db/applied.log`** (when, file, hash, commit).
+  "Has 0NN been run?" is answered there, then confirmed by `verify_catchups`.
 - `db/migrations/` is the source of truth for a fresh install
-- `db/CATCH_UP_0NN.sql` are deltas already sent and applied — **001 to 030,
-  all applied. `CATCH_UP_031` (no deletes, §63) and `CATCH_UP_032`
-  (discounts on the compose screen, §64) are written and NOT YET APPLIED.**
-  031 any time. 032 **before** the deploy that carries §64. 028 repaired the missing "Supplier not listed" row and 029
-  made it an invariant a wipe cannot lose. Its diagnosis of WHY it was missing
-  was printed with `raise notice` and is therefore lost — §59
-- Write a new `CATCH_UP`, send it with `SendUserFile`, make it **idempotent**
-- **`RAISE NOTICE` IS INVISIBLE in the Supabase SQL editor.** It shows result
-  grids and errors and swallows notices, so every `raise notice 'ok'` in every
-  file here has been printed into nothing. A check must `raise exception` to
-  be felt; anything you want the client to READ has to be a `select`. §59
-- **Batch changes.** Each file is a round trip through a person
+- `db/CATCH_UP_0NN.sql` are deltas — **001 to 032, all applied.** 001–030
+  by hand in the SQL editor (verified 2026-09-11); 031 and 032 by
+  `apply.mjs`, 2026-12-03. 028 repaired the missing "Supplier not listed"
+  row and 029 made it an invariant a wipe cannot lose. Its diagnosis of WHY
+  it was missing was printed with `raise notice` and is therefore lost — §59
+- Write a new `CATCH_UP` **idempotent**, parse it (§5), rehearse it, apply it
+- **`RAISE NOTICE` was invisible in the Supabase SQL editor**, so older files
+  lean on `raise exception` for checks and a closing `select` for what to
+  read. Keep doing both: the editor is still the fallback if the laptop
+  cannot connect. §59
 - **Say explicitly whether the SQL must run before or after the deploy.** It
   has mattered twice: `CATCH_UP_013` deployed early empties every total,
   `CATCH_UP_015` deployed early breaks recording any sales invoice
@@ -318,11 +344,16 @@ Scope queries with `within()`.
 
 ## 6. Where the build has got to
 
-**Live and in daily use. Every database file through `CATCH_UP_030` applied
-and verified. J1 to J5 complete, and Rounds K to K2 with them.
-Deployed — `916c2a1`, and `origin/main` matches.**
+**Live and in daily use. Every database file through `CATCH_UP_032` applied
+and verified (2026-12-03, `verify_catchups.sql` all 29 rows ok). J1 to J5
+complete, Rounds K to K2, the no-delete lock (§63) and discounts on the
+compose screen (§64). Deployed 2026-12-03 from the commit that added
+`db/apply.mjs`. `origin/main` is BEHIND local — not pushed; push when he
+asks.**
 
-**Nothing is waiting on anybody.** 1062 tests under three timezones.
+**Nothing is waiting on anybody.** 1119 tests; four fail under every
+timezone and did before §63/§64 (pending, venue — fixtures drifting past
+today, not yet looked at).
 
 **The build stamp is a commit, so uncommitted work deploys anonymously.**
 `next.config.ts` takes it from `VERCEL_GIT_COMMIT_SHA` or `git rev-parse
@@ -451,29 +482,28 @@ Deactivating covers the real need, and the client agreed.
 
 ## 7. What is still open
 
-**Two files waiting, then a deploy.**
+**Nothing is blocking.** Everything through `CATCH_UP_032` is applied
+(031 no deletes, §63; 032 discounts on compose, §64 — both 2026-12-03 via
+`db/apply.mjs`, both in `db/applied.log`).
 
-**`CATCH_UP_032`** (2026-12-02): discount or refund on the compose screen,
-§64. **Run it before deploying** the commit that carries it. Its last table
-should be four `ok`. Without it, an invoice WITH a discount is refused
-(nothing written); one without still saves.
+**Open, small:**
+- **Four tests fail**, under every timezone, before and after §63/§64:
+  `pending.test.tsx` (sticky total, overdue window) and three in
+  `venue.test.tsx` (five-minute correction window). Most likely fixtures
+  dated relative to a "today" that has moved on. Not looked at.
+- **PendingList's total bar** is pinned to the page, not the phone — the
+  bug §64.4 fixed on compose. One-line move to `BottomBar`; read the failing
+  pending test first.
+- **`npm audit`** now reports advisories in dev tooling (vitest mocker,
+  brace-expansion) published since September. Dev-only, not shipped.
 
-**`CATCH_UP_031`** (2026-12-02) takes DELETE and TRUNCATE
-away from every app role, closing §33.1's "deletion possible outside the app"
-at the client's request. Paste it into the SQL editor; its last table should
-be four `ok`. No deploy goes with it. §63.
-
-**Nothing else is blocking.** Everything through `CATCH_UP_030` is applied, `npm
-audit` is clean, and 1062 tests pass under three timezones. Live at
-`916c2a1`, and `origin/main` matches.
-
-**Confirm the database with `db/verify_catchups.sql`.** Paste it into the
-Supabase SQL editor — it returns a table, which is the only thing that editor
-shows (§59). Twenty-nine rows (rows 28 and 29 are `CATCH_UP_031` and
-`032`, MISSING until applied): every migration 001–030 it can see, the
-placeholder supplier by name, what is filed against it, who can sign in, and
-who the daily reminder reaches. Last full run 2026-09-11: **every row `ok`**,
-two `info`.
+**Confirm the database with `db/verify_catchups.sql`**:
+`node db/apply.mjs db/verify_catchups.sql --read-only` (or paste it into the
+SQL editor, which shows only the table — §59). Twenty-nine rows: every
+migration 001–032 it can see, the placeholder supplier by name, what is filed
+against it, who can sign in, and who the daily reminder reaches. Last full
+run 2026-12-03: **every row `ok`**, three `info`. Sujan reads **manager**
+again (he asked; the owner changed it in Settings).
 
 ### Never exercised — the real gap
 

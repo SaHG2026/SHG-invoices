@@ -45,7 +45,7 @@ it end to end. Grep for the section you need:
 | Nobody deletes a row except the wipe — CATCH_UP_031 | §63 |
 | Discount or refund on the compose screen — CATCH_UP_032, and the total bar that was never fixed | §64 |
 | Owes us opens its invoices; Void, and Correct under the same number — CATCH_UP_033 | §65 |
-| Every `fixed` overlay portalled (Sheet, Pending's total); the four calendar-failing tests | §66 |
+| Every `fixed` overlay portalled (Sheet, Pending's total); the four calendar-failing tests; the supplier's Outstanding figure opens | §66 |
 | The audit from scratch, and what it found | §43 |
 
 ---

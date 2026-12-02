@@ -512,3 +512,37 @@ describe('the supplier page', () => {
     }
   });
 });
+
+describe('the Outstanding figure opens into the bills it adds up from', () => {
+  /*
+   * Asked for after the customer page got it (§65): *"I tend to press it
+   * instinctively. is it possible to display the invoices that totalled to
+   * this"*. The bills used to sit further down under a heading of their own.
+   */
+  const supplier = SUPPLIERS[0]!;
+
+  function figure() {
+    return screen.getByRole('button', { name: /Outstanding/ });
+  }
+
+  it('is closed on arrival, with no second list of the same bills', () => {
+    openDetail(supplier.id);
+    expect(figure()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('heading', { name: 'Unpaid' })).not.toBeInTheDocument();
+  });
+
+  it('opens to the unpaid bills, and they add up to the figure', () => {
+    openDetail(supplier.id);
+    const unpaid = invoices.filter(
+      (invoice) => invoice.supplier_id === supplier.id && invoice.status === 'unpaid',
+    );
+    expect(unpaid.length).toBeGreaterThan(0);
+    expect(within(figure()).getByText(formatCents(sumCents(unpaid)))).toBeInTheDocument();
+
+    fireEvent.click(figure());
+    expect(figure()).toHaveAttribute('aria-expanded', 'true');
+    // One row per unpaid bill, inside the same card as the figure.
+    const card = figure().closest('section')!;
+    expect(within(card).getAllByRole('listitem')).toHaveLength(unpaid.length);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { writeFileSync, readFileSync } from 'node:fs';
 import { ToastProvider } from '@/components/ui/Toast';
 import { BUSINESSES, FIXTURE_TODAY, PROFILES, SUPPLIERS, makeInvoices } from './fixtures/invoices';
@@ -104,6 +104,9 @@ describe('preview', () => {
       </ToastProvider>,
     );
     const html = page.container.innerHTML;
+    // And with the Outstanding figure opened into its bills (§65's shape).
+    fireEvent.click(screen.getByRole('button', { name: /Outstanding/ }));
+    const open = page.container.innerHTML;
 
     const css = CSS ? readFileSync(CSS, 'utf8') : '';
     const wrap = (body: string) =>
@@ -115,6 +118,7 @@ describe('preview', () => {
 </head><body>${body}</body></html>`;
 
     writeFileSync(OUT, wrap(html), 'utf8');
+    writeFileSync(OUT.replace(/\.html$/, '-open.html'), wrap(open), 'utf8');
     page.unmount();
   });
 });

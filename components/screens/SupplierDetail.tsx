@@ -82,6 +82,13 @@ export function SupplierDetail({ id }: { id: string }) {
   const [rangeTo, setRangeTo] = useState('');
   const [rangeBasis, setRangeBasis] = useState<RangeBasis>('due');
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  /*
+   * The Outstanding figure opens into the bills it adds up from. Closed on
+   * arrival, like the customer page's Owes us (§65), for the reason he gave
+   * there: *"I tend to press it instinctively. is it possible to display the
+   * invoices that totalled to this"*. Asked for here too, 2026-12-03.
+   */
+  const [owedOpen, setOwedOpen] = useState(false);
 
   const supplier = all.find((s) => s.id === id) ?? active.find((s) => s.id === id) ?? null;
 
@@ -197,20 +204,65 @@ export function SupplierDetail({ id }: { id: string }) {
         </div>
       </header>
 
-      <section className="mb-4 rounded-sm border border-edge bg-card p-4">
-        <p className="text-xs uppercase tracking-widest text-muted">Outstanding</p>
-        <p className="money mt-1 text-total text-ink" style={{ textAlign: 'left' }}>
-          {formatCents(outstanding.total_cents)}
-        </p>
-        <p className="mt-1 text-sm text-muted">
-          {outstanding.count === 0
-            ? 'Nothing outstanding.'
-            : `across ${outstanding.count} invoice${outstanding.count === 1 ? '' : 's'}${
-                outstanding.oldest_due
-                  ? ` · oldest due ${formatDayWithYear(outstanding.oldest_due)}`
-                  : ''
-              }`}
-        </p>
+      <section className="mb-4 overflow-hidden rounded-sm border border-edge bg-card">
+        {/*
+          The figure IS the way in to what makes it up (§65). Rule 4 holds:
+          the rows that open under it are `unpaid`, the same filter
+          `outstandingFor` sums, so the list always adds up to the number on
+          the button.
+        */}
+        <button
+          type="button"
+          onClick={() => setOwedOpen((open) => !open)}
+          aria-expanded={owedOpen}
+          disabled={unpaid.length === 0}
+          className="flex w-full items-center gap-3 p-4 text-left active:bg-pressed disabled:active:bg-transparent"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs uppercase tracking-widest text-muted">Outstanding</span>
+            <span className="money mt-1 block text-total text-ink" style={{ textAlign: 'left' }}>
+              {formatCents(outstanding.total_cents)}
+            </span>
+            <span className="mt-1 block text-sm text-muted">
+              {outstanding.count === 0
+                ? 'Nothing outstanding.'
+                : `across ${outstanding.count} invoice${outstanding.count === 1 ? '' : 's'}${
+                    outstanding.oldest_due
+                      ? ` · oldest due ${formatDayWithYear(outstanding.oldest_due)}`
+                      : ''
+                  }`}
+            </span>
+          </span>
+          {unpaid.length > 0 ? (
+            <span
+              aria-hidden
+              className="shrink-0 text-xs text-muted"
+              style={{ transform: owedOpen ? 'rotate(90deg)' : undefined }}
+            >
+              &rsaquo;
+            </span>
+          ) : null}
+        </button>
+
+        {/* Each bill opens into itself, with the tick for whoever may pay. */}
+        {owedOpen && unpaid.length > 0 ? (
+          <ul className="panel-in border-t border-hairline">
+            {unpaid.map((invoice) => (
+              <InvoiceRow
+                key={invoice.id}
+                invoice={invoice}
+                today={today ?? invoice.due_date}
+                people={people}
+                expanded={expandedId === invoice.id}
+                onToggle={() =>
+                  setExpandedId((current) => (current === invoice.id ? null : invoice.id))
+                }
+                onMarkPaid={mayTick ? () => void tickOff(invoice) : undefined}
+                onUndo={mayTick ? () => void undo(invoice.id) : undefined}
+              />
+            ))}
+          </ul>
+        ) : null}
       </section>
 
       <section className="mb-4 rounded-sm border border-edge bg-card p-4">
@@ -431,28 +483,6 @@ export function SupplierDetail({ id }: { id: string }) {
           </div>
         )}
       </section>
-
-      {unpaid.length > 0 ? (
-        <section className="mb-6">
-          <h2 className="text-h2 mb-2 text-ink">Unpaid</h2>
-          <ul className="overflow-hidden rounded-sm border border-edge bg-card">
-            {unpaid.map((invoice) => (
-              <InvoiceRow
-                key={invoice.id}
-                invoice={invoice}
-                today={today ?? invoice.due_date}
-                people={people}
-                expanded={expandedId === invoice.id}
-                onToggle={() =>
-                  setExpandedId((current) => (current === invoice.id ? null : invoice.id))
-                }
-                onMarkPaid={mayTick ? () => void tickOff(invoice) : undefined}
-                onUndo={mayTick ? () => void undo(invoice.id) : undefined}
-              />
-            ))}
-          </ul>
-        </section>
-      ) : null}
 
       <section>
         <h2 className="text-h2 mb-2 text-ink">Payment history</h2>

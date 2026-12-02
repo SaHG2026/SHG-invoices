@@ -7683,3 +7683,13 @@ other.
 and typescript-eslint. That is the whole test and lint toolchain, changed
 unattended, for advisories that never reach a phone. It was left for a
 session where somebody is watching.
+
+### 66.4 The supplier's Outstanding figure, the same way
+
+Asked for the morning after §65. The supplier page's **Outstanding** card is
+now the same button: closed on arrival, opening into the unpaid bills under
+the total, each with its tick for whoever may pay. The separate **Unpaid**
+list further down is gone. Rule 4 holds by construction: `outstandingFor`
+sums `status === 'unpaid'`, and the rows inside the card are the same filter.
+Two tests, including that the rows inside the card are exactly the unpaid
+bills and that the figure is their sum.

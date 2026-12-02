@@ -350,9 +350,10 @@ Scope queries with `within()`.
 and verified (2026-12-03, `verify_catchups.sql` all 29 rows ok). J1 to J5
 complete, Rounds K to K2, the no-delete lock (§63) and discounts on the
 compose screen (§64), Owes us that opens, Void and Correct (§65), and the
-overlay fixes (§66). Deployed 2026-12-03 03:12 as `46533e3` and pushed;
-anything after it on `main` is documentation only, so Settings showing
-`46533e3` is correct until the next deploy.**
+overlay fixes and the supplier's Outstanding figure (§66). Deployed
+2026-12-03 09:39 as `bef09ca` and pushed; anything after it on `main` is
+documentation only, so Settings showing `bef09ca` is correct until the next
+deploy.**
 
 **Nothing is waiting on anybody.** 1123 tests, all passing under three
 timezones (2026-12-03) — the first fully green run in months (§66.2).

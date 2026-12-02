@@ -147,6 +147,14 @@ const rpcs = [
   ['void_invoice', { p_id: '00000000-0000-0000-0000-000000000000', p_reason: 'x' }],
   ['mark_sales_received', { p_ids: ['00000000-0000-0000-0000-000000000000'], p_ref: 'x' }],
   ['unmark_sales_received', { p_id: '00000000-0000-0000-0000-000000000000' }],
+  // §65. Both SECURITY DEFINER with their own is_manager_or_above() guard.
+  ['void_sales_invoice', { p_id: '00000000-0000-0000-0000-000000000000', p_reason: 'x' }],
+  ['correct_sales_invoice', {
+    p_old_id: '00000000-0000-0000-0000-000000000000',
+    p_invoice: { id: '00000000-0000-0000-0000-000000000001' },
+    p_lines: [],
+    p_adjustments: [],
+  }],
   /*
    * SECURITY DEFINER, so it reads `invoices` with the owner's rights and its
    * own WHERE is the only thing scoping it. For an anonymous caller

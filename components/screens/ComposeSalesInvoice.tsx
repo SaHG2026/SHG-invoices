@@ -12,11 +12,14 @@ import { useBusinesses } from '@/lib/queries/reference';
 import { optimisticCustomer, useCreateCustomer, useCustomers } from '@/lib/queries/customers';
 import { useProducts, useCreateProduct, useUpdateProduct } from '@/lib/queries/products';
 import {
+  useCorrectSalesInvoice,
   useCreateSalesInvoice,
   useCustomerSales,
+  useSalesInvoice,
   type NewSalesAdjustment,
   type NewSalesLine,
 } from '@/lib/queries/sales';
+import { liveAdjustments } from '@/lib/derive/adjustments';
 import {
   evaluateDiscount,
   evaluateRefund,
@@ -142,13 +145,32 @@ function meansNone(quantity: string): boolean {
   return cleaned === '' || /^0*(?:\.0*)?$/.test(cleaned);
 }
 
+/**
+ * What the screen starts with when it is correcting an invoice (§65).
+ * Built by `CorrectSalesInvoice` from the version being replaced.
+ */
+interface ComposeInitial {
+  customerId: string;
+  invoiceDate: DateStr;
+  dueDate: DateStr | null;
+  note: string;
+  lines: DraftLine[];
+  carried: RefundDraft[];
+}
+
 export function ComposeSalesInvoice({
   businessCode = 'DDL',
   customerId: initialCustomerId = '',
+  initial,
+  correcting,
 }: {
   businessCode?: string;
   /** Pre-chosen when you arrived from a customer's page. */
   customerId?: string;
+  /** Pre-filled from the version being corrected. */
+  initial?: ComposeInitial;
+  /** Set when this screen is correcting an issued invoice rather than issuing one. */
+  correcting?: { id: string; invoiceNumber: string | null; customerName: string };
 }) {
   const toast = useToast();
   const router = useRouter();
@@ -157,6 +179,7 @@ export function ComposeSalesInvoice({
   const { data: businesses = [] } = useBusinesses();
   const { data: customers = [] } = useCustomers();
   const createInvoice = useCreateSalesInvoice();
+  const correctInvoice = useCorrectSalesInvoice();
   const createCustomer = useCreateCustomer();
   const createProduct = useCreateProduct();
   const updateProduct = useUpdateProduct();
@@ -166,7 +189,7 @@ export function ComposeSalesInvoice({
   );
   const { data: products = [], isLoading: productsLoading } = useProducts(business?.id ?? null);
 
-  const [customerId, setCustomerId] = useState(initialCustomerId);
+  const [customerId, setCustomerId] = useState(initial?.customerId ?? initialCustomerId);
   /*
    * `DateStr | null`, not `string`, and that type is the whole fix.
    *
@@ -175,8 +198,8 @@ export function ComposeSalesInvoice({
    * it. Typing these as nullable makes TypeScript refuse every unguarded call
    * -- the branch cannot be forgotten because it cannot compile.
    */
-  const [invoiceDate, setInvoiceDate] = useState<DateStr | null>(null);
-  const [dueDate, setDueDate] = useState<DateStr | null>(null);
+  const [invoiceDate, setInvoiceDate] = useState<DateStr | null>(initial?.invoiceDate ?? null);
+  const [dueDate, setDueDate] = useState<DateStr | null>(initial?.dueDate ?? null);
   /*
    * Off by default, and that default is the point.
    *
@@ -186,9 +209,9 @@ export function ComposeSalesInvoice({
    * means nothing -- which reaches "Owes us", the past-due figure and the
    * chasing. Recorded as an absence rather than hidden (CATCH_UP_017).
    */
-  const [dueDateOn, setDueDateOn] = useState(false);
-  const [note, setNote] = useState('');
-  const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
+  const [dueDateOn, setDueDateOn] = useState(initial ? initial.dueDate !== null : false);
+  const [note, setNote] = useState(initial?.note ?? '');
+  const [lines, setLines] = useState<DraftLine[]>(initial?.lines ?? [emptyLine()]);
   /*
    * Discounts and refunds, as drafts. §64.
    *
@@ -198,7 +221,7 @@ export function ComposeSalesInvoice({
    * is a shape that lets one card hold the other's fields.
    */
   const [discounts, setDiscounts] = useState<DiscountDraft[]>([]);
-  const [refunds, setRefunds] = useState<RefundDraft[]>([]);
+  const [refunds, setRefunds] = useState<RefundDraft[]>(initial?.carried ?? []);
   const [error, setError] = useState<string | null>(null);
 
   const [query, setQuery] = useState('');
@@ -546,7 +569,11 @@ export function ComposeSalesInvoice({
      */
     const adjustments: NewSalesAdjustment[] = [
       ...discountResults.map((result) => ({ kind: 'discount' as const, result })),
-      ...refundResults.map((result) => ({ kind: 'refund' as const, result })),
+      // A carried-over discount from the version being corrected keeps its kind.
+      ...refundResults.map((result, index) => ({
+        kind: refunds[index]?.kind ?? ('refund' as const),
+        result,
+      })),
     ].flatMap(({ kind, result }) =>
       result.kind === 'ok'
         ? [{ id: crypto.randomUUID(), kind, amount_cents: result.cents, reason: result.reason }]
@@ -566,11 +593,12 @@ export function ComposeSalesInvoice({
     // side: a duplicated receivable is a customer chased twice.
     const id = crypto.randomUUID();
 
-    const outcome = await submitWrite(createInvoice, {
+    const input = {
       id,
       business_id: business.id,
       customer_id: customerId,
       // Null: the database numbers it, DDL-0001, race-free (CATCH_UP_015 §3).
+      // A correction keeps its number, and the database forces that too.
       invoice_number: null,
       invoice_date: issuedOn,
       due_date: dueOn,
@@ -581,7 +609,11 @@ export function ComposeSalesInvoice({
       created_by: profile.id,
       lines: payload,
       adjustments,
-    });
+    };
+
+    const outcome = correcting
+      ? await submitWrite(correctInvoice, { ...input, replacesId: correcting.id })
+      : await submitWrite(createInvoice, input);
 
     if (outcome.kind === 'failed') {
       toast.show(
@@ -600,23 +632,57 @@ export function ComposeSalesInvoice({
        * it, which is the one field a customer quotes back at you. Saying so
        * and staying put is the honest version.
        */
-      toast.show('Saved — it will send, and be numbered, when you’re back online.', 'queued');
+      toast.show(
+        correcting
+          ? 'Saved — the correction will send when you’re back online.'
+          : 'Saved — it will send, and be numbered, when you’re back online.',
+        'queued',
+      );
       router.push('/customers' as Route);
       return;
     }
 
-    toast.show(`Invoice ${outcome.data.invoice_number ?? ''} — ${formatCents(net)}`.trim());
+    toast.show(
+      correcting
+        ? `Corrected #${outcome.data.invoice_number ?? ''} — ${formatCents(net)}. The earlier version is in its edit history.`
+        : `Invoice ${outcome.data.invoice_number ?? ''} — ${formatCents(net)}`.trim(),
+    );
     router.push(`/sales/${id}/print` as Route);
   }
 
-  const busy = createInvoice.isPending;
+  const busy = createInvoice.isPending || correctInvoice.isPending;
   const field =
     'touch w-full rounded-sm border border-hairline bg-card px-3 text-base text-ink outline-none focus:border-action';
 
   return (
-    <AppChrome back={{ href: '/customers' as Route, label: 'Customers' }} add="none">
-      <h1 className="text-h1 mb-3 text-ink">New invoice</h1>
+    <AppChrome
+      back={
+        correcting
+          ? { href: `/customers/${customerId}` as Route, label: correcting.customerName }
+          : { href: '/customers' as Route, label: 'Customers' }
+      }
+      add="none"
+    >
+      <h1 className="text-h1 mb-1 text-ink">
+        {correcting
+          ? `Correct #${correcting.invoiceNumber ?? 'invoice'}`
+          : 'New invoice'}
+      </h1>
+      {correcting ? (
+        /*
+         * Said before anything is touched, because it is the one thing about
+         * this screen that is different: saving does not issue a second
+         * invoice, it replaces this one under the same number.
+         */
+        <p className="mb-4 text-sm text-muted">
+          For {correcting.customerName}. Saving replaces it under the same number; the version
+          you are changing stays in its edit history.
+        </p>
+      ) : (
+        <div className="mb-2" />
+      )}
 
+      {correcting ? null : (
       <label className="mb-4 block">
         <span className="mb-1 block text-xs uppercase tracking-widest text-muted">Customer</span>
         <select
@@ -633,6 +699,7 @@ export function ComposeSalesInvoice({
           ))}
         </select>
       </label>
+      )}
 
       {/*
         Adding one from here, rather than losing the invoice to do it.
@@ -642,7 +709,7 @@ export function ComposeSalesInvoice({
         and wrong for the case actually reported: a new customer standing at
         the counter while the invoice for them is half built.
       */}
-      {addingCustomer ? (
+      {correcting ? null : addingCustomer ? (
         <div className="mb-4">
           <span className="mb-1 block text-xs uppercase tracking-widest text-muted">
             New customer
@@ -1223,13 +1290,110 @@ export function ComposeSalesInvoice({
             disabled={busy}
             className="touch shrink-0 rounded-full bg-action px-5 text-base font-medium text-action-text disabled:opacity-40"
           >
-            {busy ? 'Saving…' : 'Save & print'}
+            {busy ? 'Saving…' : correcting ? 'Save correction' : 'Save & print'}
           </button>
         </div>
       </BottomBar>
 
       <div aria-hidden className="h-24" />
     </AppChrome>
+  );
+}
+
+/**
+ * Correct an issued invoice: the compose screen, pre-filled from it. §65.
+ *
+ * Loads the version first and only then renders the form, with everything it
+ * needs as initial state -- so the form never has to copy a late-arriving
+ * query into its fields with an effect, and a refetch underneath it cannot
+ * overwrite what somebody is in the middle of changing.
+ *
+ * Product lines go back onto their products when the product is still on the
+ * price list. A line whose product has been removed, or a second line for a
+ * product already placed, becomes an Other line: the price list shows one row
+ * per product, so either would otherwise be on the invoice and invisible.
+ *
+ * Live discounts and refunds come across as cards marked "From the original",
+ * at their amounts and with their reasons, each removable. A percentage is
+ * carried as the dollar figure it came to -- if the lines change, that is the
+ * card to look at.
+ */
+export function CorrectSalesInvoice({ id }: { id: string }) {
+  const { data, isLoading, isError } = useSalesInvoice(id);
+  const { data: businesses = [] } = useBusinesses();
+  const business = businesses.find((entry) => entry.id === data?.invoice.business_id) ?? null;
+  const { data: products = [], isLoading: productsLoading } = useProducts(business?.id ?? null);
+
+  if (isLoading || (data && (!business || productsLoading))) {
+    return (
+      <AppChrome back={{ href: '/customers' as Route, label: 'Customers' }} add="none">
+        <p className="text-sm text-muted">Loading the invoice…</p>
+      </AppChrome>
+    );
+  }
+
+  const invoice = data?.invoice ?? null;
+  const problem = isError || !invoice
+    ? 'That invoice could not be found.'
+    : invoice.replaced_by !== null
+      ? 'This version has already been corrected. Open the customer to see the current one.'
+      : invoice.status === 'received'
+        ? 'It has been marked received. The owner can undo that first, then it can be corrected.'
+        : invoice.status === 'void'
+          ? 'It is voided, so there is nothing to correct. Issue a new invoice instead.'
+          : null;
+
+  if (problem || !invoice || !data || !business) {
+    return (
+      <AppChrome back={{ href: '/customers' as Route, label: 'Customers' }} add="none">
+        <h1 className="text-h1 mb-3 text-ink">Correct invoice</h1>
+        <p className="rounded-sm border border-edge bg-card p-4 text-sm text-muted">{problem}</p>
+      </AppChrome>
+    );
+  }
+
+  const active = new Set(products.map((product) => product.id));
+  const placed = new Set<string>();
+  const lines: DraftLine[] = data.lines.map((line) => {
+    const onList = line.product_id !== null && active.has(line.product_id) && !placed.has(line.product_id);
+    if (onList) placed.add(line.product_id!);
+    return {
+      key: crypto.randomUUID(),
+      productId: onList ? line.product_id : null,
+      description: line.description,
+      unit: line.unit ?? '',
+      quantity: formatQuantity(line.quantity_milli),
+      price: centsToInputValue(line.unit_price_cents),
+    };
+  });
+  // The Other lines section always offers a blank one, as it does when new.
+  if (!lines.some((line) => line.productId === null)) lines.push(emptyLine());
+
+  const carried: RefundDraft[] = liveAdjustments(invoice).map((adjustment) => ({
+    key: crypto.randomUUID(),
+    kind: adjustment.kind,
+    carried: true,
+    description: adjustment.reason,
+    amount: centsToInputValue(adjustment.amount_cents),
+  }));
+
+  return (
+    <ComposeSalesInvoice
+      businessCode={business.code}
+      correcting={{
+        id: invoice.id,
+        invoiceNumber: invoice.invoice_number,
+        customerName: invoice.customer.name,
+      }}
+      initial={{
+        customerId: invoice.customer_id,
+        invoiceDate: invoice.invoice_date,
+        dueDate: invoice.due_date,
+        note: invoice.note ?? '',
+        lines,
+        carried,
+      }}
+    />
   );
 }
 
@@ -1559,7 +1723,7 @@ function DiscountCard({
         value={discount.scope}
         options={[
           { value: 'all', label: 'Whole bill' },
-          { value: 'some', label: 'Chosen lines' },
+          { value: 'some', label: 'Selected items' },
         ]}
         onChange={(scope) => onChange({ scope })}
       />
@@ -1648,7 +1812,9 @@ function RefundCard({
     <li className="panel-in rounded-sm border border-edge bg-card p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-xs uppercase tracking-widest text-muted">
-          Refund or credit {number}
+          {refund.carried
+            ? `From the original · ${refund.kind === 'discount' ? 'discount' : 'refund'}`
+            : `Refund or credit ${number}`}
         </span>
         <button type="button" onClick={onRemove} className="touch px-2 text-sm text-muted">
           Remove

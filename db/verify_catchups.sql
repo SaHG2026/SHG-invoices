@@ -413,5 +413,22 @@ select * from (
               then 'ok' else 'MISSING' end,
          'without it, saving an invoice WITH a discount or refund is refused'
 
+
+  -- ---------------------------------------------------------------- 033 ----
+  -- Void a Deli invoice, or correct it under the same number. The number
+  -- index must exclude replaced versions or every correction is refused.
+  union all
+  select 30, 'CATCH_UP_033', 'Deli invoices can be voided and corrected',
+         case when (select count(*) from pg_proc p
+                      join pg_namespace ns on ns.oid = p.pronamespace
+                     where ns.nspname = 'public'
+                       and p.proname in ('void_sales_invoice', 'correct_sales_invoice')
+                       and p.prosecdef) = 2
+                   and exists (select 1 from pg_indexes
+                                where indexname = 'sales_invoice_number_unique'
+                                  and indexdef like '%replaced_by IS NULL%')
+              then 'ok' else 'MISSING' end,
+         'without it, Correct and Void on a Deli invoice are refused'
+
 ) checks
 order by n;

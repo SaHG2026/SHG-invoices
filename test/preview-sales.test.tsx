@@ -109,6 +109,10 @@ vi.mock('@/lib/queries/sales', () => ({
   /* J5's adjustment panel hangs off the document screen. §53. */
   useAddSalesAdjustment: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useVoidSalesAdjustment: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  /* §65: Correct, Void and the edit history. */
+  useCorrectSalesInvoice: () => ({ mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false }),
+  useVoidSalesInvoice: () => ({ mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false }),
+  useSalesVersions: () => ({ data: [], isLoading: false }),
 }));
 
 vi.mock('@/lib/queries/detail', () => ({
@@ -183,6 +187,7 @@ const INVOICE: SalesInvoiceRow = {
   invoice_number: 'DDL-0001', invoice_date: '2026-09-05', due_date: '2026-09-19',
   amount_cents: 12_849, status: 'outstanding', received_at: null, received_by: null,
   payment_ref: null, void_reason: null, note: 'Delivered to the back dock.',
+  voided_at: null, voided_by: null, replaced_by: null, revision: 1,
   created_by: PROFILES[0]!.id, created_at: '2026-09-05T00:00:00Z', updated_at: '2026-09-05T00:00:00Z',
   customer: { id: 'c-1', name: 'Harris Farm Markets' },
     /* Two live adjustments and one undone, so the preview shows the total
@@ -290,7 +295,7 @@ describe('preview', () => {
     const composeWorkingHtml = composer.container.innerHTML;
 
     /*
-     * A third, with a discount on chosen lines and a refund open (§64). Two
+     * A third, with a discount on selected items and a refund open (§64). Two
      * toggles, a five-option line list and a money field share one card at
      * 375px -- the layout most likely to look right in a test and crowd on
      * glass.
@@ -298,7 +303,7 @@ describe('preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit Flat White Mushrooms' }));
     fireEvent.click(screen.getByRole('button', { name: '+ Discount' }));
     fireEvent.change(screen.getByLabelText('Discount 1 percentage'), { target: { value: '10' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Chosen lines' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Selected items' }));
     fireEvent.click(screen.getByLabelText('Discount 1 on Sliced Swiss Browns'));
     fireEvent.click(screen.getByRole('button', { name: '+ Refund or credit' }));
     fireEvent.change(screen.getByLabelText('What refund 1 is for'), {

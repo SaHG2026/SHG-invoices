@@ -41,6 +41,14 @@ export interface DiscountDraft {
 /** A refund or credit as it is being typed. */
 export interface RefundDraft {
   key: string;
+  /**
+   * 'refund' for one typed here. A correction (§65) carries the original's
+   * live adjustments over as these cards too, discounts included, so they
+   * keep the kind they were issued with.
+   */
+  kind?: 'refund' | 'discount';
+  /** Came over from the version being corrected, rather than typed here. */
+  carried?: boolean;
   /** Free hand: "Refund for DDL-0012", "Credit — short delivery". */
   description: string;
   amount: string;
@@ -126,9 +134,9 @@ function nameLines(lines: readonly PricedLine[]): string {
  * The reason is written for the customer reading the paper:
  *
  *   10% off the whole bill          (percent, whole bill)
- *   10% off Momo (pork), Achar      (percent, chosen lines)
+ *   10% off Momo (pork), Achar      (percent, selected items)
  *   on the whole bill               (dollars, whole bill)
- *   on Momo (pork)                  (dollars, chosen lines)
+ *   on Momo (pork)                  (dollars, selected items)
  *
  * The document prints it after "Discount —", and the dollar figure is on the
  * same row, so the dollar forms do not repeat the amount.
@@ -140,7 +148,7 @@ export function evaluateDiscount(
   const under = linesUnder(discount, lines);
 
   if (discount.scope === 'some' && under.length === 0) {
-    return { kind: 'incomplete', hint: 'Tick the lines this discount is for.' };
+    return { kind: 'incomplete', hint: 'Tick the items this discount is for.' };
   }
 
   const base = discountBaseCents(discount, lines);
@@ -157,7 +165,7 @@ export function evaluateDiscount(
   }
 
   if (base <= 0) {
-    return { kind: 'problem', message: 'There is nothing on those lines to take a discount off.' };
+    return { kind: 'problem', message: 'There is nothing on those items to take a discount off.' };
   }
 
   if (discount.mode === 'percent') {
@@ -186,7 +194,7 @@ export function evaluateDiscount(
   if (cents > base) {
     return {
       kind: 'problem',
-      message: `That’s more than ${discount.scope === 'all' ? 'the bill' : 'those lines'} (${formatCents(base)}).`,
+      message: `That’s more than ${discount.scope === 'all' ? 'the bill' : 'those items'} (${formatCents(base)}).`,
     };
   }
   return { kind: 'ok', cents, reason: `on ${target}` };

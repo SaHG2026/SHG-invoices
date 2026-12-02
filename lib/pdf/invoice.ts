@@ -175,6 +175,13 @@ export function renderInvoicePdf({
 
   page.textRight('INVOICE', RIGHT, y - 6, { size: 7.5, grey: GREY });
   page.textRight(invoice.invoice_number ?? '', RIGHT, y + 7, { size: 11 });
+  // The same two marks the screen prints under the number (§65): which sheet
+  // this is, when one number has more than one.
+  if (invoice.status === 'void') {
+    page.textRight('VOID', RIGHT, y + 19, { font: 'Helvetica-Bold', size: 9 });
+  } else if (invoice.revision > 1) {
+    page.textRight(`Revised - version ${invoice.revision}`, RIGHT, y + 19, { size: 7.5, grey: GREY });
+  }
 
   y += 14;
 

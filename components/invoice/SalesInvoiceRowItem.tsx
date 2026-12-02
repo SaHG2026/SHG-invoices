@@ -6,8 +6,15 @@ import type { Route } from 'next';
 import { useToast } from '@/components/ui/Toast';
 import { PersonChip } from '@/components/ui/PersonChip';
 import { useProfiles, useCurrentProfile } from '@/lib/queries/session';
-import { isOwner } from '@/lib/staff';
-import { useMarkReceived, useSalesInvoice, useUnmarkReceived } from '@/lib/queries/sales';
+import { isFullMember, isOwner } from '@/lib/staff';
+import {
+  useMarkReceived,
+  useSalesInvoice,
+  useSalesVersions,
+  useUnmarkReceived,
+  useVoidSalesInvoice,
+} from '@/lib/queries/sales';
+import { submitWrite, writeFailureMessage } from '@/lib/offline/submit';
 import { formatCents } from '@/lib/money';
 import { hasAdjustments, netCents } from '@/lib/derive/adjustments';
 import { formatQuantity } from '@/lib/quantity';
@@ -80,6 +87,39 @@ export function SalesInvoiceRowItem({
    * anybody else with 42501 whatever this row decides to render.
    */
   const mayReceive = isOwner(profile);
+  /*
+   * Correct and Void. §65. Manager level, like issuing one -- and only on an
+   * invoice that is still owed and is the current version. A received one is
+   * money that moved: the owner undoes that first. A replaced one is history.
+   */
+  const mayChange =
+    isFullMember(profile) && row.status === 'outstanding' && row.replaced_by === null;
+  const voidInvoice = useVoidSalesInvoice();
+  const [voiding, setVoiding] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const { data: versions = [], isLoading: versionsLoading } = useSalesVersions(
+    row,
+    expanded && historyOpen,
+  );
+  const earlierCount = row.revision - 1;
+
+  async function confirmVoid() {
+    const reason = voidReason.trim();
+    if (reason === '') return;
+    const outcome = await submitWrite(voidInvoice, { id: row.id, reason });
+    if (outcome.kind === 'failed') {
+      toast.show(writeFailureMessage(outcome.error, 'Couldn’t void that invoice.'), 'problem');
+      return;
+    }
+    setVoiding(false);
+    setVoidReason('');
+    toast.show(
+      outcome.kind === 'queued'
+        ? 'Voided — it will send when you’re back online.'
+        : `Voided ${row.invoice_number ? `#${row.invoice_number}` : 'that invoice'}. It stays in History.`,
+    );
+  }
 
   // '' disables the query, so a closed row costs nothing.
   const { data, isLoading } = useSalesInvoice(expanded ? row.id : '');
@@ -108,12 +148,24 @@ export function SalesInvoiceRowItem({
         {author ? <PersonChip profile={author} /> : <span className="size-6 shrink-0" />}
 
         <span className="min-w-0 flex-1">
-          <span className={`block truncate text-sm text-ink ${settled ? 'line-through' : ''}`}>
-            {showCustomer
-              ? row.customer.name
-              : row.invoice_number
-                ? `#${row.invoice_number}`
-                : 'No invoice number'}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className={`truncate text-sm text-ink ${settled ? 'line-through' : ''}`}>
+              {showCustomer
+                ? row.customer.name
+                : row.invoice_number
+                  ? `#${row.invoice_number}`
+                  : 'No invoice number'}
+            </span>
+            {/* The marker asked for: this is not the version first issued. The
+                earlier ones are one tap further in, under Edit history. */}
+            {row.revision > 1 ? (
+              <span
+                className="shrink-0 rounded-sm px-1.5 py-0.5 text-[11px]"
+                style={{ backgroundColor: 'var(--action-bg)', color: 'var(--action)' }}
+              >
+                Edited
+              </span>
+            ) : null}
           </span>
           <span className="figure-date block truncate text-xs text-muted">
             {showCustomer && row.invoice_number ? `#${row.invoice_number} · ` : ''}
@@ -212,7 +264,72 @@ export function SalesInvoiceRowItem({
               </Fact>
             ) : null}
             {row.note ? <Fact label="Note">{row.note}</Fact> : null}
+            {row.status === 'void' && row.void_reason ? (
+              <Fact label="Voided">
+                {row.void_reason}
+                {row.voided_at ? ` · ${formatDateTime(row.voided_at)}` : ''}
+              </Fact>
+            ) : null}
           </dl>
+
+          {earlierCount > 0 ? (
+            <div className="mb-3">
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((open) => !open)}
+                aria-expanded={historyOpen}
+                className="touch flex w-full items-center justify-between rounded-sm border border-hairline bg-card px-3 text-sm text-action"
+              >
+                <span>
+                  Edit history · {earlierCount} earlier version{earlierCount === 1 ? '' : 's'}
+                </span>
+                <span
+                  aria-hidden
+                  className="text-xs text-muted"
+                  style={{ transform: historyOpen ? 'rotate(90deg)' : undefined }}
+                >
+                  &rsaquo;
+                </span>
+              </button>
+              {historyOpen ? (
+                versionsLoading ? (
+                  <p className="mt-2 text-sm text-muted">Loading the earlier versions…</p>
+                ) : (
+                  <ul className="panel-in mt-1">
+                    {versions.map((version) => {
+                      const by = people.find((person) => person.id === version.created_by);
+                      return (
+                        <li
+                          key={version.id}
+                          className="flex items-center gap-2 border-b border-hairline py-2 last:border-b-0"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm text-ink">
+                              Version {version.revision} ·{' '}
+                              <span className="money">{formatCents(netCents(version))}</span>
+                            </span>
+                            <span className="block truncate text-xs text-muted">
+                              Issued {formatDay(version.invoice_date)} by{' '}
+                              {by?.display_name ?? 'someone'}
+                              {version.voided_at
+                                ? ` · replaced ${formatDateTime(version.voided_at)}`
+                                : ''}
+                            </span>
+                          </span>
+                          <Link
+                            href={`/sales/${version.id}/print` as Route}
+                            className="touch flex shrink-0 items-center rounded-full border border-hairline bg-card px-3 text-sm text-ink"
+                          >
+                            View
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="flex gap-2">
             {!mayReceive ? null : settled ? (
@@ -261,6 +378,70 @@ export function SalesInvoiceRowItem({
               Open &amp; print
             </Link>
           </div>
+
+          {mayChange ? (
+            voiding ? (
+              <div className="panel-in mt-2 rounded-sm border border-edge bg-card p-3">
+                <p className="mb-1 text-sm text-ink">
+                  Void {row.invoice_number ? `#${row.invoice_number}` : 'this invoice'}?
+                </p>
+                <p className="mb-2 text-xs text-muted">
+                  It comes out of what this customer owes. Nothing is deleted: it stays in History,
+                  marked void, with your reason.
+                </p>
+                <input
+                  aria-label="Why it is being voided"
+                  value={voidReason}
+                  onChange={(event) => setVoidReason(event.target.value)}
+                  placeholder="Why? e.g. Sent twice"
+                  autoFocus
+                  className="touch mb-2 w-full rounded-sm border border-hairline bg-card px-3 text-base text-ink outline-none focus:border-action"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void confirmVoid()}
+                    disabled={voidReason.trim() === '' || voidInvoice.isPending}
+                    className="touch flex-1 rounded-full px-3 text-sm font-medium disabled:opacity-40"
+                    style={{ backgroundColor: 'var(--spine-overdue-bg)', color: 'var(--spine-overdue)' }}
+                  >
+                    {voidInvoice.isPending ? 'Voiding…' : 'Void invoice'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVoiding(false);
+                      setVoidReason('');
+                    }}
+                    className="touch flex-1 rounded-full border border-hairline bg-card px-3 text-sm text-muted"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /*
+               * Correct first, because it is the common case -- a wrong
+               * quantity -- and it keeps the invoice. Void is for one that
+               * should never have been sent.
+               */
+              <div className="mt-2 flex gap-2">
+                <Link
+                  href={`/sales/new?correct=${row.id}` as Route}
+                  className="touch flex flex-1 items-center justify-center rounded-sm border border-hairline bg-card px-3 text-sm text-action"
+                >
+                  Correct
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setVoiding(true)}
+                  className="touch flex-1 rounded-sm border border-hairline bg-card px-3 text-sm text-muted"
+                >
+                  Void
+                </button>
+              </div>
+            )
+          ) : null}
         </div>
       ) : null}
     </li>

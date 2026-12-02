@@ -340,6 +340,19 @@ export interface SalesInvoice {
   received_by: string | null;
   payment_ref: string | null;
   void_reason: string | null;
+  /** Who voided it and when. Null on every invoice voided before §65. */
+  voided_at: Timestamp | null;
+  voided_by: string | null;
+  /**
+   * The version that replaced this one, when it was corrected. §65.
+   *
+   * A replaced version is void, shares its number with its replacement, and
+   * appears in no list: it is reached only through the current version's
+   * edit history. `null` on every invoice that is the current version.
+   */
+  replaced_by: string | null;
+  /** 1 for an invoice as first issued; one more for each correction. */
+  revision: number;
 
   /**
    * A column, not a second notes table.

@@ -126,7 +126,7 @@ describe('a dollar discount', () => {
       discount({ mode: 'amount', value: '9.00', scope: 'some', lineKeys: ['b'] }),
       LINES,
     );
-    expect(result).toEqual({ kind: 'problem', message: 'That’s more than those lines ($8.99).' });
+    expect(result).toEqual({ kind: 'problem', message: 'That’s more than those items ($8.99).' });
   });
 });
 
@@ -135,10 +135,10 @@ describe('an unfinished discount', () => {
     expect(evaluateDiscount(discount({}), LINES)).toMatchObject({ kind: 'incomplete' });
   });
 
-  it('asks for lines when Chosen lines has none ticked', () => {
+  it('asks for items when Selected items has none ticked', () => {
     expect(evaluateDiscount(discount({ value: '10', scope: 'some' }), LINES)).toEqual({
       kind: 'incomplete',
-      hint: 'Tick the lines this discount is for.',
+      hint: 'Tick the items this discount is for.',
     });
   });
 

@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   adjust: vi.fn(),
   unadjust: vi.fn(),
   create: vi.fn(),
+  correct: vi.fn(),
   createCustomer: vi.fn(),
   /*
    * The businesses as a knob, because what is printed on an invoice now lives
@@ -146,6 +147,10 @@ vi.mock('@/lib/queries/sales', () => ({
      renders it reaches both writes. §53. */
   useAddSalesAdjustment: () => ({ mutateAsync: mocks.adjust, isPending: false }),
   useVoidSalesAdjustment: () => ({ mutateAsync: mocks.unadjust, isPending: false }),
+  /* §65: Correct, Void and the edit history. */
+  useCorrectSalesInvoice: () => ({ mutateAsync: mocks.correct, mutate: mocks.correct, isPending: false }),
+  useVoidSalesInvoice: () => ({ mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false }),
+  useSalesVersions: () => ({ data: [], isLoading: false }),
 }));
 
 vi.mock('@/lib/queries/detail', () => ({
@@ -182,7 +187,9 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: mocks.push, replace: vi.fn() }),
 }));
 
-const { ComposeSalesInvoice } = await import('@/components/screens/ComposeSalesInvoice');
+const { ComposeSalesInvoice, CorrectSalesInvoice } = await import(
+  '@/components/screens/ComposeSalesInvoice'
+);
 const { SalesInvoiceDocument } = await import('@/components/screens/SalesInvoiceDocument');
 
 function compose() {
@@ -700,6 +707,7 @@ describe('the printed document', () => {
     received_by: null,
     payment_ref: null,
     void_reason: null,
+    voided_at: null, voided_by: null, replaced_by: null, revision: 1,
     note: null,
     created_by: PROFILES[0]!.id,
     created_at: '2026-09-05T00:00:00Z',
@@ -1188,10 +1196,10 @@ describe('a discount or refund, on the page where the lines are', () => {
     fireEvent.click(screen.getByRole('button', { name: '+ Discount' }));
     fireEvent.click(screen.getByRole('button', { name: '$ off' }));
     fireEvent.change(screen.getByLabelText('Discount 1 amount'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Chosen lines' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Selected items' }));
 
     // Nothing ticked yet, so it says what it needs rather than guessing.
-    expect(screen.getByText('Tick the lines this discount is for.')).toBeInTheDocument();
+    expect(screen.getByText('Tick the items this discount is for.')).toBeInTheDocument();
     expect(runningTotal()).toBe(formatCents(5_899));
 
     fireEvent.click(screen.getByLabelText('Discount 1 on Achar'));
@@ -1298,5 +1306,156 @@ describe('the running total stays on the phone, not the page', () => {
     expect(footer).not.toBeNull();
     expect(footer!.closest('main')).toBeNull();
     expect(within(footer as HTMLElement).getByRole('button', { name: 'Save & print' })).toBeInTheDocument();
+  });
+});
+
+describe('correcting an issued invoice — §65', () => {
+  /*
+   * *"void + new copy, but, it shouldn't be cluttery. it replaces the old one
+   * and will show this new one whenever looked up."* The compose screen,
+   * pre-filled from the version being corrected; saving sends a correction
+   * keyed on that version, and the database keeps the number.
+   */
+  const ORIGINAL: SalesInvoiceRow = {
+    id: 'si-old',
+    business_id: deli.id,
+    customer_id: 'c-1',
+    invoice_number: 'DDL-0004',
+    invoice_date: '2026-09-07',
+    due_date: null,
+    amount_cents: 8_849,
+    status: 'outstanding',
+    received_at: null,
+    received_by: null,
+    payment_ref: null,
+    void_reason: null,
+    voided_at: null, voided_by: null, replaced_by: null, revision: 1,
+    note: 'Back dock',
+    created_by: PROFILES[0]!.id,
+    created_at: '2026-09-07T00:00:00Z',
+    updated_at: '2026-09-07T00:00:00Z',
+    customer: { id: 'c-1', name: 'Harris Farm Markets' },
+    adjustments: [
+      {
+        id: 'adj-1', sales_invoice_id: 'si-old', kind: 'discount', amount_cents: 750,
+        reason: '10% off Momo (pork)', created_by: PROFILES[0]!.id,
+        created_at: '2026-09-07T00:00:00Z', voided_at: null, voided_by: null, void_reason: null,
+      },
+    ],
+  };
+  const LINES: SalesInvoiceLine[] = [
+    { id: 'l-1', sales_invoice_id: 'si-old', position: 0, product_id: 'p-1', description: 'Momo (pork)',
+      unit: 'box', quantity_milli: 3_000, unit_price_cents: 2_500, line_total_cents: 7_500 },
+    // A product since removed from the price list: must not vanish.
+    { id: 'l-2', sales_invoice_id: 'si-old', position: 1, product_id: 'p-gone', description: 'Chutney',
+      unit: 'jar', quantity_milli: 1_500, unit_price_cents: 899, line_total_cents: 1_349 },
+  ];
+
+  function correct() {
+    return render(
+      <ToastProvider>
+        <CorrectSalesInvoice id="si-old" />
+      </ToastProvider>,
+    );
+  }
+
+  beforeEach(() => {
+    mocks.detail.current = { invoice: ORIGINAL, lines: LINES };
+    mocks.correct.mockResolvedValue({ id: 'si-new', invoice_number: 'DDL-0004' });
+  });
+
+  it('says what it is doing, and does not offer another customer', () => {
+    correct();
+    expect(screen.getByRole('heading', { name: 'Correct #DDL-0004' })).toBeInTheDocument();
+    expect(screen.getByText(/replaces it under the same number/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Customer')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ Add a new customer' })).not.toBeInTheDocument();
+  });
+
+  it('starts from the original: its lines, its note, its discount', () => {
+    correct();
+    // The product line is back on its product, at the original quantity.
+    expect(screen.getByLabelText('Quantity of Momo (pork)')).toHaveValue('3');
+    // The line whose product is gone comes back as an Other line, not lost.
+    expect(screen.getByLabelText('Description for line 1')).toHaveValue('Chutney');
+    expect(screen.getByLabelText('Price for line 1')).toHaveValue('8.99');
+    expect(screen.getByDisplayValue('Back dock')).toBeInTheDocument();
+    // The discount, carried at its amount with its reason, and removable.
+    expect(screen.getByText(/From the original · discount/)).toBeInTheDocument();
+    expect(screen.getByLabelText('What refund 1 is for')).toHaveValue('10% off Momo (pork)');
+    // $88.49 less $7.50.
+    expect(runningTotal()).toBe(formatCents(8_099));
+  });
+
+  it('saves a correction of that version, carrying the discount as a discount', async () => {
+    correct();
+    fireEvent.change(screen.getByLabelText('Quantity of Momo (pork)'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save correction' }));
+
+    await waitFor(() => expect(mocks.correct).toHaveBeenCalled());
+    expect(mocks.create).not.toHaveBeenCalled();
+    const sent = mocks.correct.mock.calls[0]![0];
+    expect(sent.replacesId).toBe('si-old');
+    expect(sent.customer_id).toBe('c-1');
+    expect(sent.invoice_date).toBe('2026-09-07');
+    expect(sent.lines).toEqual([
+      expect.objectContaining({ product_id: 'p-1', quantity_milli: 2_000, unit_price_cents: 2_500 }),
+      expect.objectContaining({ product_id: null, description: 'Chutney', quantity_milli: 1_500 }),
+    ]);
+    expect(sent.adjustments).toEqual([
+      expect.objectContaining({ kind: 'discount', amount_cents: 750, reason: '10% off Momo (pork)' }),
+    ]);
+    // A NEW id for the new version: the old one is what it replaces.
+    expect(sent.id).not.toBe('si-old');
+    await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(`/sales/${sent.id}/print`));
+  });
+
+  it('refuses a version that has already been replaced', () => {
+    mocks.detail.current = {
+      invoice: { ...ORIGINAL, status: 'void', replaced_by: 'si-new', void_reason: 'Replaced' },
+      lines: LINES,
+    };
+    correct();
+    expect(screen.getByText(/already been corrected/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save correction' })).not.toBeInTheDocument();
+  });
+
+  it('refuses a received one: the owner undoes that first', () => {
+    mocks.detail.current = {
+      invoice: { ...ORIGINAL, status: 'received', received_at: '2026-09-08T00:00:00Z', received_by: 'x' },
+      lines: LINES,
+    };
+    correct();
+    expect(screen.getByText(/Undo that first|undo that first/)).toBeInTheDocument();
+  });
+});
+
+describe('the paper says which version it is — §65', () => {
+  const BASE: SalesInvoiceRow = {
+    id: 'si-1', business_id: deli.id, customer_id: 'c-1', invoice_number: 'DDL-0004',
+    invoice_date: '2026-09-07', due_date: null, amount_cents: 2_500, status: 'outstanding',
+    received_at: null, received_by: null, payment_ref: null, void_reason: null,
+    voided_at: null, voided_by: null, replaced_by: null, revision: 1, note: null,
+    created_by: PROFILES[0]!.id, created_at: '2026-09-07T00:00:00Z', updated_at: '2026-09-07T00:00:00Z',
+    customer: { id: 'c-1', name: 'Harris Farm Markets' }, adjustments: [],
+  };
+
+  it('marks a corrected invoice as revised', () => {
+    mocks.detail.current = { invoice: { ...BASE, revision: 2 }, lines: [] };
+    document_();
+    expect(screen.getByText('Revised · version 2')).toBeInTheDocument();
+  });
+
+  it('stamps a replaced version VOID and points at the current one', () => {
+    mocks.detail.current = {
+      invoice: { ...BASE, status: 'void', void_reason: 'Replaced by a corrected version', replaced_by: 'si-2' },
+      lines: [],
+    };
+    document_();
+    expect(screen.getByText('Void')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the current one' })).toHaveAttribute(
+      'href',
+      '/sales/si-2/print',
+    );
   });
 });

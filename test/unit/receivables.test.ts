@@ -34,6 +34,7 @@ function sale(over: Partial<SalesInvoiceRow> & { id: string }): SalesInvoiceRow 
     received_by: null,
     payment_ref: null,
     void_reason: null,
+    voided_at: null, voided_by: null, replaced_by: null, revision: 1,
     created_by: 'p-mani',
     created_at: '2026-08-01T00:00:00Z',
     updated_at: '2026-08-01T00:00:00Z',

@@ -1,6 +1,7 @@
 'use client';
 
 import type { Route } from 'next';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { AppChrome } from '@/components/app/AppChrome';
 import { useToast } from '@/components/ui/Toast';
@@ -262,6 +263,30 @@ export function SalesInvoiceDocument({ id }: { id: string }) {
         </details>
       ) : null}
 
+      {/*
+        A void invoice says so before anything else on the screen, and a
+        replaced one points at the version that replaced it (§65). The
+        stamp on the paper itself is inside the header below; this is the
+        way out.
+      */}
+      {invoice.status === 'void' ? (
+        <div
+          className="no-print mb-3 rounded-sm px-3 py-2 text-sm"
+          style={{ backgroundColor: 'var(--spine-overdue-bg)', color: 'var(--spine-overdue)' }}
+        >
+          {invoice.replaced_by ? (
+            <>
+              This is an earlier version, replaced by a correction.{' '}
+              <Link href={`/sales/${invoice.replaced_by}/print` as Route} className="underline">
+                Open the current one
+              </Link>
+            </>
+          ) : (
+            <>Void: {invoice.void_reason}</>
+          )}
+        </div>
+      ) : null}
+
       {/* Everything below is the document. `print-sheet` is what survives. */}
       <article className="print-sheet rounded-sm border border-edge bg-card p-5">
         <header className="mb-6 flex items-start justify-between gap-4">
@@ -311,6 +336,20 @@ export function SalesInvoiceDocument({ id }: { id: string }) {
           <div className="shrink-0 text-right">
             <p className="text-xs uppercase tracking-widest text-muted">Invoice</p>
             <p className="figure-date text-sm text-ink">{invoice.invoice_number}</p>
+            {/*
+              On the paper, because the paper is what a customer compares:
+              the same number on two sheets has to say which one is which.
+            */}
+            {invoice.status === 'void' ? (
+              <p
+                className="mt-1 text-sm font-medium uppercase tracking-widest"
+                style={{ color: 'var(--spine-overdue)' }}
+              >
+                Void
+              </p>
+            ) : invoice.revision > 1 ? (
+              <p className="mt-1 text-xs text-muted">Revised · version {invoice.revision}</p>
+            ) : null}
           </div>
         </header>
 

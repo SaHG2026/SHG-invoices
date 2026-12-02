@@ -1,4 +1,4 @@
-import { ComposeSalesInvoice } from '@/components/screens/ComposeSalesInvoice';
+import { ComposeSalesInvoice, CorrectSalesInvoice } from '@/components/screens/ComposeSalesInvoice';
 
 /**
  * Thin adapter — see the note on the week view route.
@@ -9,12 +9,16 @@ import { ComposeSalesInvoice } from '@/components/screens/ComposeSalesInvoice';
  * params are unwrapped here and handed on as a plain string, the same split
  * every dynamic route in this app uses — HANDOFF §5, `use(params)` never
  * resumes in a bare test render.
+ *
+ * `?correct=<id>` is the same screen correcting an issued invoice (§65):
+ * pre-filled from it, saving it again under its own number.
  */
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ customer?: string }>;
+  searchParams: Promise<{ customer?: string; correct?: string }>;
 }) {
-  const { customer } = await searchParams;
+  const { customer, correct } = await searchParams;
+  if (correct) return <CorrectSalesInvoice id={correct} />;
   return <ComposeSalesInvoice customerId={customer ?? ''} />;
 }

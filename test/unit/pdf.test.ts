@@ -48,6 +48,7 @@ const INVOICE: SalesInvoiceRow = {
   received_by: null,
   payment_ref: null,
   void_reason: null,
+  voided_at: null, voided_by: null, replaced_by: null, revision: 1,
   note: null,
   created_by: 'p-mani',
   created_at: '2026-09-05T00:00:00Z',

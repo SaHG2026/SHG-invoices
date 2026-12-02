@@ -7434,8 +7434,8 @@ total (§53). Nobody composing an invoice is ever there. That panel stays;
 the compose screen now has a **Discount or refund** section under Other
 lines, with two buttons:
 
-- **+ Discount** — `% off` or `$ off`, then **Whole bill** or **Chosen
-  lines**, the chosen ones ticked from the lines already on the invoice.
+- **+ Discount** — `% off` or `$ off`, then **Whole bill** or **Selected
+  items**, the selected ones ticked from the items already on the invoice.
 - **+ Refund or credit** — a free-hand description and an amount, the same
   shape as an Other line except that it comes off. The customer's four most
   recent invoice numbers sit under the description as one-tap starts:
@@ -7455,7 +7455,7 @@ So nothing downstream changed. The document, the PDF, the export and
 Receivables already show adjustments (§53.2), and one made here can be undone
 from the invoice's page like any other.
 
-**"Chosen lines" lives only in the reason.** An adjustment comes off the
+**"Selected items" lives only in the reason.** (Labelled "Chosen lines" until 2026-12-03, renamed at his request.) An adjustment comes off the
 invoice's total, not off a line. The line keeps the price it was charged at,
 and the discount beneath it names the lines. Per-line discounts would have
 meant a new column on `sales_invoice_lines`, a second way for a line total to
@@ -7535,3 +7535,93 @@ about Deli, and because `test/unit/pending.test.tsx` already has a failing
 test about that very total (it fails without this change too, most likely
 fixture dates drifting past today), and that should be understood before
 the bar moves.
+
+---
+
+## 65. The figure that opens, and an invoice corrected under its own number
+
+`db/CATCH_UP_033.sql` (**before the deploy**), `components/screens/CustomerDetail.tsx`,
+`components/invoice/SalesInvoiceRowItem.tsx`, `CorrectSalesInvoice` in
+`components/screens/ComposeSalesInvoice.tsx`. 2026-12-03.
+
+> *"see the numbers, I tend to press it instinctively. is it possible to
+> display the invoices that totalled to this, and be able to edit/delete
+> that?"*
+
+> *"void + new copy, but, it shouldn't be cluttery. it replaces the old one
+> and will show this new one whenever looked up. But there should be a marker
+> or an edit history button that should allow us to see the edited version"*
+
+### 65.1 The figure is the control
+
+A customer's **Owes us** card was a dead end, with its invoices further down
+under their own heading. It is now a button shaped like Details and History
+above it, closed on arrival, and the outstanding invoices open **inside it,
+under the total they add up to**. The separate Outstanding list is gone,
+because it would be the same rows twice. Rule 4 is unchanged: the rows are
+`outstanding`, the array `summariseReceivable` summed.
+
+### 65.2 Delete is Void
+
+Rule 5 holds. **Void** asks why, says "Nothing is deleted", and calls
+`void_sales_invoice`: manager and above, outstanding only, a reason that is
+not blank, who and when recorded, idempotent. A received invoice is refused.
+That is money that moved, and the owner's **Undo received** comes first;
+otherwise a manager could un-receive money by another door.
+
+### 65.3 Correct keeps the number
+
+**Correct** opens the compose screen pre-filled (`/sales/new?correct=<id>`).
+Saving calls `correct_sales_invoice`, which in one transaction:
+
+1. marks the old version void, `replaced_by` the new id, reason "Replaced by a
+   corrected version";
+2. issues the new one through `create_sales_invoice` (CATCH_UP_032) with the
+   **old number, customer and business forced**, `created_by` forced to the
+   session, discounts through `add_sales_adjustment`;
+3. sets the new one's `revision` to the old one's plus one.
+
+**How one number is held twice:** `sales_invoice_number_unique` now excludes
+rows where `replaced_by is not null`. The old row steps out of the index
+before the new row takes the number. `replaced_by` points at a row that does
+not exist yet at that moment, so its foreign key is `DEFERRABLE INITIALLY
+DEFERRED`. Two **live** invoices still cannot share a number, and the
+rehearsal proved that.
+
+**Not cluttery:** a replaced version appears in no list. The customer's
+History filters `replaced_by is null`. Receivables only ever shows
+outstanding rows. The current version carries an **Edited** chip, and opening
+it shows **Edit history · N earlier versions** (`useSalesVersions`: same
+business, same number, `replaced_by` set, by revision), each with **View**.
+
+**On paper:** a corrected invoice prints "Revised · version N" under the
+number, on screen and in the PDF. A replaced or voided one prints **VOID**,
+and its screen links to the current version. The same number on two sheets
+always says which sheet it is.
+
+**The pre-fill** is built before the form renders (`CorrectSalesInvoice`
+loads, then mounts the compose screen with initial state), so no effect
+copies a late query into fields somebody is editing. A product line goes back
+onto its product while the product is active; a removed product, or a second
+line for one already placed, becomes an Other line rather than an invisible
+one. Live discounts and refunds come over as cards marked **From the
+original**, at their amounts and reasons, removable. A percentage arrives as
+the dollar figure it came to, so if quantities change, that card is the one
+to look at.
+
+### 65.4 A History total that counted voids
+
+The History header summed every non-outstanding invoice, so a voided one
+would have read as money received. Nobody saw it, because nothing could be
+voided until now. It sums `received` only, at the net.
+
+### 65.5 Proven
+
+`CATCH_UP_033` was rehearsed on the live database, signed in as the builder
+inside the transaction, then rolled back. Against a real invoice it showed:
+same number and revision 2 after a correction; the old version void and
+replaced; the discount carried; a replay returning the same row; a second
+correction of the old version refused; a second live invoice with the number
+refused; a blank void reason refused; voiding twice unchanged; and a shop
+login refused. Plus 13 new tests and the "Chosen lines" label renamed to
+**Selected items** at his request.

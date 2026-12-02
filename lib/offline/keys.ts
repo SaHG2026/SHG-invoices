@@ -77,6 +77,15 @@ export const mk = {
      */
     adjust: ['sales', 'adjust'] as const,
     unadjust: ['sales', 'unadjust'] as const,
+    /**
+     * Voiding one, and correcting one under its own number. §65.
+     *
+     * Both queueable and both replay-safe in the database: voiding a void
+     * invoice returns it unchanged, and a correction is keyed on the NEW
+     * version's client-generated id, so a second arrival returns the first.
+     */
+    voidInvoice: ['sales', 'void'] as const,
+    correct: ['sales', 'correct'] as const,
   },
   /**
    * A venue logging its own invoice.
@@ -172,6 +181,8 @@ export const QUEUEABLE_KEYS: readonly (readonly string[])[] = [
   mk.sales.unmarkReceived,
   mk.sales.adjust,
   mk.sales.unadjust,
+  mk.sales.voidInvoice,
+  mk.sales.correct,
   mk.venue.create,
   mk.venue.update,
 ];

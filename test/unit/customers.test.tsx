@@ -66,6 +66,7 @@ const SALES: SalesInvoiceRow[] = [
     received_by: null,
     payment_ref: null,
     void_reason: null,
+    voided_at: null, voided_by: null, replaced_by: null, revision: 1,
     created_by: 'p-mani',
     created_at: '2026-08-01T00:00:00Z',
     updated_at: '2026-08-01T00:00:00Z',
@@ -86,6 +87,7 @@ const SALES: SalesInvoiceRow[] = [
     received_by: null,
     payment_ref: null,
     void_reason: null,
+    voided_at: null, voided_by: null, replaced_by: null, revision: 1,
     created_by: 'p-mani',
     created_at: '2026-08-20T00:00:00Z',
     updated_at: '2026-08-20T00:00:00Z',
@@ -110,6 +112,7 @@ const SALES: SalesInvoiceRow[] = [
     received_by: 'p-milan',
     payment_ref: null,
     void_reason: null,
+    voided_at: null, voided_by: null, replaced_by: null, revision: 1,
     created_by: 'p-mani',
     created_at: '2026-07-02T00:00:00Z',
     updated_at: '2026-07-20T03:00:00Z',
@@ -120,6 +123,7 @@ const SALES: SalesInvoiceRow[] = [
 ];
 
 const mocks = vi.hoisted(() => ({
+  voidSale: vi.fn(),
   create: vi.fn(),
   update: vi.fn(),
 }));
@@ -208,6 +212,10 @@ vi.mock('@/lib/queries/sales', () => ({
     isPending: false,
   }),
   useUnmarkReceived: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  /* §65: Correct, Void and the edit history. */
+  useCorrectSalesInvoice: () => ({ mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false }),
+  useVoidSalesInvoice: () => ({ mutateAsync: mocks.voidSale, mutate: mocks.voidSale, isPending: false }),
+  useSalesVersions: () => ({ data: [], isLoading: false }),
   /* The expandable row fetches its own lines, and only once opened. */
   useSalesInvoice: (id: string) => ({
     data: id === '' ? undefined : { invoice: SALES.find((row) => row.id === id), lines: [] },
@@ -244,6 +252,11 @@ function openDetail(id: string) {
       <CustomerDetail id={id} />
     </ToastProvider>,
   );
+}
+
+/** Open the "Owes us" card, which holds the outstanding invoices since §65. */
+function openOwed() {
+  fireEvent.click(screen.getByRole('button', { name: /Owes us/ }));
 }
 
 /**
@@ -430,6 +443,7 @@ describe('the customer page', () => {
      * looking at, sitting exactly where a chevron belongs.
      */
     openDetail('c-1');
+    openOwed();
     expect(screen.getByText('#DD-1001')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Received' })).not.toBeInTheDocument();
 
@@ -442,6 +456,7 @@ describe('the customer page', () => {
     // Two open bills at once is two tables of line items on a 375px phone,
     // and no way to tell which total belongs to which.
     openDetail('c-1');
+    openOwed();
     fireEvent.click(screen.getByRole('button', { name: /#DD-1001/ }));
     expect(screen.getAllByRole('button', { name: 'Mark received' })).toHaveLength(1);
   });
@@ -669,12 +684,14 @@ describe('who added it, and who ticked it off — Round G', () => {
      * which people happen to have pictures, which is not what this is about.
      * The name is what both branches put in the accessibility tree.
      */
+    openOwed();
     const row = screen.getByRole('button', { name: /#DD-1001/ });
     expect(within(row).getByAltText('Mani')).toBeInTheDocument();
   });
 
   it('names the author in the opened bill', () => {
     openDetail('c-1');
+    openOwed();
     fireEvent.click(screen.getByRole('button', { name: /#DD-1001/ }));
     expect(screen.getByText('Added by')).toBeInTheDocument();
     expect(screen.getAllByText('Mani').length).toBeGreaterThan(0);
@@ -708,8 +725,13 @@ describe('preview', () => {
     // has three expandable things stacked on a 375px screen.
     fireEvent.click(screen.getByRole('button', { name: /Details/ }));
     fireEvent.click(screen.getByRole('button', { name: /History/ }));
+    // §65: the outstanding invoices live inside the Owes us card now.
+    openOwed();
     fireEvent.click(screen.getByRole('button', { name: /#DD-1001/ }));
     const open = customer.container.innerHTML;
+    // And the Void form, open under the invoice it would void.
+    fireEvent.click(screen.getByRole('button', { name: 'Void' }));
+    const voiding = customer.container.innerHTML;
     customer.unmount();
 
     const list = render(
@@ -731,10 +753,157 @@ describe('preview', () => {
 
     writeFileSync(OUT, page('Customer, shut', shut), 'utf8');
     writeFileSync(OUT.replace(/\.html$/, '-open.html'), page('Customer, open', open), 'utf8');
+    writeFileSync(OUT.replace(/\.html$/, '-void.html'), page('Customer, voiding', voiding), 'utf8');
     writeFileSync(
       OUT.replace(/\.html$/, '-receivables.html'),
       page('Receivables', receivables),
       'utf8',
     );
+  });
+});
+
+describe('the Owes us card opens into the invoices it adds up from — §65', () => {
+  /*
+   * Reported: *"I tend to press it instinctively. is it possible to display
+   * the invoices that totalled to this, and be able to edit/delete that?"*
+   * The figure was a dead end, its invoices further down under a heading of
+   * their own. Now the figure is the control.
+   */
+  it('is closed on arrival, and opens to the invoices under the total', () => {
+    openDetail('c-1');
+    expect(screen.queryByText('#DD-1001')).not.toBeInTheDocument();
+    // No second list of the same invoices further down the page.
+    expect(screen.queryByRole('heading', { name: 'Outstanding' })).not.toBeInTheDocument();
+
+    openOwed();
+    expect(screen.getByRole('button', { name: /Owes us/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('#DD-1001')).toBeInTheDocument();
+    expect(screen.getByText('#DD-1002')).toBeInTheDocument();
+    // Rule 4: the rows under the figure are the ones that make it.
+    expect(screen.getByText(formatCents(120_000))).toBeInTheDocument();
+    expect(screen.getByText(formatCents(80_000))).toBeInTheDocument();
+    expect(screen.getByText(formatCents(200_000))).toBeInTheDocument();
+  });
+
+  it('offers Correct and Void inside an outstanding invoice', () => {
+    openDetail('c-1');
+    openOwed();
+    fireEvent.click(screen.getByRole('button', { name: /#DD-1001/ }));
+
+    // Correct is the compose screen pre-filled, keyed on the version.
+    expect(screen.getByRole('link', { name: 'Correct' })).toHaveAttribute(
+      'href',
+      '/sales/new?correct=sv-1',
+    );
+    expect(screen.getByRole('button', { name: 'Void' })).toBeInTheDocument();
+  });
+
+  it('will not void without a reason, and sends the reason it was given', async () => {
+    mocks.voidSale.mockResolvedValue({ id: 'sv-1', status: 'void' });
+    openDetail('c-1');
+    openOwed();
+    fireEvent.click(screen.getByRole('button', { name: /#DD-1001/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Void' }));
+
+    // Says what voiding is before it happens: nothing is deleted.
+    expect(screen.getByText(/Nothing is deleted/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Void invoice' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Why it is being voided'), {
+      target: { value: 'Sent twice' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Void invoice' }));
+
+    await waitFor(() => expect(mocks.voidSale).toHaveBeenCalled());
+    expect(mocks.voidSale.mock.calls[0]![0]).toEqual({ id: 'sv-1', reason: 'Sent twice' });
+  });
+
+  it('offers neither on a received invoice — money that moved is undone first', () => {
+    openDetail('c-1');
+    fireEvent.click(screen.getByRole('button', { name: /History/ }));
+    fireEvent.click(screen.getByRole('button', { name: /#DD-1003/ }));
+    expect(screen.queryByRole('link', { name: 'Correct' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Void' })).not.toBeInTheDocument();
+  });
+});
+
+describe('a corrected invoice is the current version, with its history one tap in — §65', () => {
+  /*
+   * *"it shouldn't be cluttery. it replaces the old one and will show this new
+   * one whenever looked up. But there should be a marker or an edit history
+   * button that should allow us to see the edited version."*
+   */
+  const replaced: SalesInvoiceRow = {
+    ...SALES[0]!,
+    id: 'sv-1-old',
+    status: 'void',
+    void_reason: 'Replaced by a corrected version',
+    voided_at: '2026-09-02T00:00:00.000Z',
+    voided_by: 'p-mani',
+    replaced_by: 'sv-1',
+    revision: 1,
+  };
+
+  function withCorrection(run: () => void) {
+    const current = SALES[0]!;
+    const before = { ...current };
+    Object.assign(current, { revision: 2 });
+    SALES.push(replaced);
+    try {
+      run();
+    } finally {
+      Object.assign(current, before);
+      SALES.splice(SALES.indexOf(replaced), 1);
+    }
+  }
+
+  it('marks the current version Edited, and keeps the old one out of every list', () => {
+    withCorrection(() => {
+      openDetail('c-1');
+      openOwed();
+      const row = screen.getByRole('button', { name: /#DD-1001/ });
+      expect(within(row).getByText('Edited')).toBeInTheDocument();
+      // One DD-1001 in Owes us; the replaced version is not in History either.
+      expect(screen.getAllByText('#DD-1001')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: /History/ }));
+      expect(screen.getAllByText('#DD-1001')).toHaveLength(1);
+    });
+  });
+
+  it('offers the edit history inside it', () => {
+    withCorrection(() => {
+      openDetail('c-1');
+      openOwed();
+      fireEvent.click(screen.getByRole('button', { name: /#DD-1001/ }));
+      expect(
+        screen.getByRole('button', { name: /Edit history · 1 earlier version/ }),
+      ).toBeInTheDocument();
+    });
+  });
+});
+
+describe('History counts money received, not money voided — §65', () => {
+  const voided: SalesInvoiceRow = {
+    ...SALES[0]!,
+    id: 'sv-void',
+    invoice_number: 'DD-1009',
+    amount_cents: 99_000,
+    status: 'void',
+    void_reason: 'Sent twice',
+  };
+
+  it('lists a voided invoice but does not add it to what was received', () => {
+    SALES.push(voided);
+    try {
+      openDetail('c-1');
+      // DD-1003 for $450.00 is the only money that came in.
+      expect(screen.getByRole('button', { name: /History/ })).toHaveTextContent(
+        `${formatCents(45_000)} received · 1 invoice`,
+      );
+      fireEvent.click(screen.getByRole('button', { name: /History/ }));
+      expect(screen.getByText('#DD-1009')).toBeInTheDocument();
+    } finally {
+      SALES.splice(SALES.indexOf(voided), 1);
+    }
   });
 });

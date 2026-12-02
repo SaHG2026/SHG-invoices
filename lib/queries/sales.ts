@@ -279,6 +279,55 @@ export function registerSalesMutations(queryClient: QueryClient) {
     },
   });
 
+  /**
+   * Voiding one of Deli's invoices. §65, CATCH_UP_033 §3.
+   *
+   * Manager and above, outstanding only, with a reason — all three refused by
+   * the database in sentences meant to be shown as they are.
+   */
+  queryClient.setMutationDefaults(mk.sales.voidInvoice, {
+    mutationFn: async (input: VoidSalesInvoiceInput): Promise<SalesInvoice> => {
+      const { data, error } = await supabase().rpc('void_sales_invoice', {
+        p_id: input.id,
+        p_reason: input.reason,
+      });
+      if (error) throw new Error(error.message);
+      return data as SalesInvoice;
+    },
+    onSettled: (_data: unknown, _error: unknown, input: VoidSalesInvoiceInput) => {
+      queryClient.invalidateQueries({ queryKey: qk.sales.all });
+      queryClient.invalidateQueries({ queryKey: qk.sales.detail(input.id) });
+    },
+  });
+
+  /**
+   * Correcting one: the old version replaced, the new one issued under the
+   * same number. §65, CATCH_UP_033 §4.
+   *
+   * The same header-and-lines shape as `create`, plus the id of the version
+   * being replaced. The database forces the number, the customer and the
+   * business from that version, so nothing sent here can move an invoice to
+   * somebody else.
+   */
+  queryClient.setMutationDefaults(mk.sales.correct, {
+    mutationFn: async (input: CorrectSalesInvoiceInput): Promise<SalesInvoice> => {
+      const { replacesId, lines, adjustments = [], ...invoice } = input;
+      const { data, error } = await supabase().rpc('correct_sales_invoice', {
+        p_old_id: replacesId,
+        p_invoice: invoice,
+        p_lines: lines,
+        p_adjustments: adjustments,
+      });
+      if (error) throw new Error(error.message);
+      return data as SalesInvoice;
+    },
+    onSettled: (_data: unknown, _error: unknown, input: CorrectSalesInvoiceInput) => {
+      queryClient.invalidateQueries({ queryKey: qk.sales.all });
+      queryClient.invalidateQueries({ queryKey: qk.sales.detail(input.replacesId) });
+      queryClient.invalidateQueries({ queryKey: qk.sales.forCustomer(input.customer_id) });
+    },
+  });
+
   queryClient.setMutationDefaults(mk.sales.unmarkReceived, {
     mutationFn: async (id: string): Promise<void> => {
       const { error } = await supabase().rpc('unmark_sales_received', { p_id: id });
@@ -354,6 +403,62 @@ export function useAddSalesAdjustment() {
 
 export function useVoidSalesAdjustment() {
   return useMutation<void, Error, VoidAdjustmentInput>({ mutationKey: mk.sales.unadjust });
+}
+
+/** Everything a queued void needs, in its variables (HANDOFF §2 rule 4). */
+export interface VoidSalesInvoiceInput {
+  id: string;
+  reason: string;
+}
+
+export function useVoidSalesInvoice() {
+  return useMutation<SalesInvoice, Error, VoidSalesInvoiceInput>({
+    mutationKey: mk.sales.voidInvoice,
+  });
+}
+
+/**
+ * A correction: a new invoice's worth of header and lines, and the version it
+ * replaces. `id` is the NEW version's, generated on the client — what makes a
+ * replayed correction return the first one rather than issue a second.
+ */
+export interface CorrectSalesInvoiceInput extends CreateSalesInvoiceInput {
+  replacesId: string;
+}
+
+export function useCorrectSalesInvoice() {
+  return useMutation<SalesInvoice, Error, CorrectSalesInvoiceInput>({
+    mutationKey: mk.sales.correct,
+  });
+}
+
+/**
+ * The earlier versions of one invoice, oldest first. §65.
+ *
+ * Every version of a corrected invoice shares its number, and only the
+ * current one is not `replaced_by` anything — so "the earlier versions of
+ * DDL-0004" is the replaced rows carrying DDL-0004. Only asked when somebody
+ * opens the edit history, and only of an invoice that has one (revision > 1).
+ */
+export function useSalesVersions(row: Pick<SalesInvoiceRow, 'business_id' | 'invoice_number' | 'revision'>, enabled: boolean) {
+  const ask = enabled && row.revision > 1 && row.invoice_number !== null;
+  return useQuery({
+    queryKey: [...qk.sales.all, 'versions', row.business_id, row.invoice_number ?? ''],
+    queryFn: async (): Promise<SalesInvoiceRow[]> => {
+      const { data, error } = await supabase()
+        .from('sales_invoices')
+        .select(ROW_SELECT)
+        .eq('business_id', row.business_id)
+        .eq('invoice_number', row.invoice_number!)
+        .not('replaced_by', 'is', null)
+        .order('revision');
+
+      if (error) throw error;
+      return (data ?? []) as unknown as SalesInvoiceRow[];
+    },
+    enabled: ask,
+    staleTime: UNPAID_STALE_MS,
+  });
 }
 
 /* -------------------------------------------------------------------------- */

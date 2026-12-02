@@ -10,6 +10,7 @@ import { SalesInvoiceRowItem } from '@/components/invoice/SalesInvoiceRowItem';
 import { useAllCustomers, useUpdateCustomer } from '@/lib/queries/customers';
 import { useCustomerSales } from '@/lib/queries/sales';
 import { summariseReceivable } from '@/lib/derive/receivables';
+import { netCents } from '@/lib/derive/adjustments';
 import { useSydneyToday } from '@/hooks/use-sydney-today';
 import { formatCents, sumCents } from '@/lib/money';
 import { formatDayWithYear } from '@/lib/date';
@@ -39,10 +40,21 @@ export function CustomerDetail({ id }: { id: string }) {
     [sales, today],
   );
   const outstanding = sales.filter((row) => row.status === 'outstanding');
-  const settled = sales.filter((row) => row.status !== 'outstanding');
+  /*
+   * History: received, and voided -- but never a REPLACED version (§65).
+   * A corrected invoice's earlier versions are reached from the current one's
+   * edit history and nowhere else: *"it shouldn't be cluttery. it replaces
+   * the old one and will show this new one whenever looked up."*
+   */
+  const settled = sales.filter(
+    (row) => row.status !== 'outstanding' && row.replaced_by === null,
+  );
+  const received = settled.filter((row) => row.status === 'received');
   /* Rule 4: the figure on the History header is the sum of the rows inside
-     it, not a second query that could disagree with them. */
-  const receivedTotal = useMemo(() => sumCents(settled), [settled]);
+     it, not a second query that could disagree with them. Received only, at
+     the net: a voided invoice brought in nothing, and it used to be counted
+     here, which nobody saw only because nothing could be voided until §65. */
+  const receivedTotal = sumCents(received.map((row) => ({ amount_cents: netCents(row) })));
 
   const [editing, setEditing] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
@@ -56,6 +68,15 @@ export function CustomerDetail({ id }: { id: string }) {
    */
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  /*
+   * Closed too, like the two above it -- and for the reason that was
+   * reported: *"I tend to press it instinctively. is it possible to display
+   * the invoices that totalled to this"*. The figure was a dead end with its
+   * invoices further down the page under a heading of their own. Now the
+   * figure is the control, and the invoices open underneath the total they
+   * add up to. §65.
+   */
+  const [owedOpen, setOwedOpen] = useState(false);
 
   const customer = customers.find((entry) => entry.id === id) ?? null;
 
@@ -257,10 +278,12 @@ export function CustomerDetail({ id }: { id: string }) {
           <span className="min-w-0 flex-1">
             <span className="block text-xs uppercase tracking-widest text-muted">History</span>
             <span className="block truncate text-sm text-ink">
-              {settled.length === 0
-                ? 'Nothing received yet'
-                : `${formatCents(receivedTotal)} received · ${settled.length} invoice${
-                    settled.length === 1 ? '' : 's'
+              {received.length === 0
+                ? settled.length === 0
+                  ? 'Nothing received yet'
+                  : `Nothing received yet · ${settled.length} voided`
+                : `${formatCents(receivedTotal)} received · ${received.length} invoice${
+                    received.length === 1 ? '' : 's'
                   }`}
             </span>
           </span>
@@ -288,22 +311,66 @@ export function CustomerDetail({ id }: { id: string }) {
         ) : null}
       </section>
 
-      <section className="mb-4 rounded-sm border border-edge bg-card p-4">
-        <p className="text-xs uppercase tracking-widest text-muted">Owes us</p>
-        <p className="money mt-1 text-total text-ink" style={{ textAlign: 'left' }}>
-          {formatCents(owed?.total_cents ?? 0)}
-        </p>
-        <p className="mt-1 text-sm text-muted">
-          {!owed || owed.invoice_count === 0
-            ? 'Nothing outstanding.'
-            : `across ${owed.invoice_count} invoice${owed.invoice_count === 1 ? '' : 's'}${
-                owed.oldest_due ? ` · oldest due ${formatDayWithYear(owed.oldest_due)}` : ''
-              }`}
-        </p>
-        {owed && owed.overdue_count > 0 ? (
-          <p className="mt-1 text-sm" style={{ color: 'var(--spine-overdue)' }}>
-            {formatCents(owed.overdue_cents)} past due.
-          </p>
+      <section className="mb-4 overflow-hidden rounded-sm border border-edge bg-card">
+        {/*
+          The figure IS the way in to what makes it up -- the same shape as
+          Details and History above, so the page has one kind of card.
+
+          Rule 4 still holds where it matters most: the rows that open under
+          the total are `outstanding`, the array `summariseReceivable` summed
+          to produce it.
+        */}
+        <button
+          type="button"
+          onClick={() => setOwedOpen((open) => !open)}
+          aria-expanded={owedOpen}
+          disabled={outstanding.length === 0}
+          className="flex w-full items-center gap-3 p-4 text-left active:bg-pressed disabled:active:bg-transparent"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs uppercase tracking-widest text-muted">Owes us</span>
+            <span className="money mt-1 block text-total text-ink" style={{ textAlign: 'left' }}>
+              {formatCents(owed?.total_cents ?? 0)}
+            </span>
+            <span className="mt-1 block text-sm text-muted">
+              {!owed || owed.invoice_count === 0
+                ? 'Nothing outstanding.'
+                : `across ${owed.invoice_count} invoice${owed.invoice_count === 1 ? '' : 's'}${
+                    owed.oldest_due ? ` · oldest due ${formatDayWithYear(owed.oldest_due)}` : ''
+                  }`}
+            </span>
+            {owed && owed.overdue_count > 0 ? (
+              <span className="mt-1 block text-sm" style={{ color: 'var(--spine-overdue)' }}>
+                {formatCents(owed.overdue_cents)} past due.
+              </span>
+            ) : null}
+          </span>
+          {outstanding.length > 0 ? (
+            <span
+              aria-hidden
+              className="shrink-0 text-xs text-muted"
+              style={{ transform: owedOpen ? 'rotate(90deg)' : undefined }}
+            >
+              &rsaquo;
+            </span>
+          ) : null}
+        </button>
+
+        {/*
+          Every row opens into its own bill: its lines, Mark received for the
+          owner, and Correct and Void for a manager (§65).
+
+          The "Received" button used to sit on the row itself, and was asked
+          about directly: *"not sure why there is received in there. Remove
+          that."* Marking one received happens inside the invoice, after you
+          have seen what is on it.
+        */}
+        {owedOpen && outstanding.length > 0 ? (
+          <ul className="panel-in border-t border-hairline">
+            {outstanding.map((row) => (
+              <SalesInvoiceRowItem key={row.id} row={row} today={today} />
+            ))}
+          </ul>
         ) : null}
       </section>
 
@@ -324,27 +391,6 @@ export function CustomerDetail({ id }: { id: string }) {
         + New invoice for this customer
       </Link>
 
-      {outstanding.length > 0 ? (
-        <section className="mb-4">
-          <h2 className="text-h2 mb-2 text-ink">Outstanding</h2>
-          {/*
-            Every row opens into its own bill.
-
-            The "Received" button used to sit on the row itself, and was asked
-            about directly: *"not sure why there is received in there. Remove
-            that."* It was a one-tap way to write off money on whichever row
-            you happened to be looking at, sitting exactly where a chevron
-            belongs — so the row read as a control rather than as
-            something you could open. Marking one received now happens inside
-            the invoice, after you have seen what is on it.
-          */}
-          <ul className="overflow-hidden rounded-sm border border-edge bg-card">
-            {outstanding.map((row) => (
-              <SalesInvoiceRowItem key={row.id} row={row} today={today} />
-            ))}
-          </ul>
-        </section>
-      ) : null}
 
       <ConfirmDialog
         open={confirmingRemove}

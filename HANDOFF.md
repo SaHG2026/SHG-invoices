@@ -44,6 +44,7 @@ it end to end. Grep for the section you need:
 | The wipe, and Supabase's safeupdate guard | §61 |
 | Nobody deletes a row except the wipe — CATCH_UP_031 | §63 |
 | Discount or refund on the compose screen — CATCH_UP_032, and the total bar that was never fixed | §64 |
+| Owes us opens its invoices; Void, and Correct under the same number — CATCH_UP_033 | §65 |
 | The audit from scratch, and what it found | §43 |
 
 ---
@@ -238,9 +239,9 @@ node db/verify_rls.mjs                               # the anon key still sees n
 - **A real run appends to `db/applied.log`** (when, file, hash, commit).
   "Has 0NN been run?" is answered there, then confirmed by `verify_catchups`.
 - `db/migrations/` is the source of truth for a fresh install
-- `db/CATCH_UP_0NN.sql` are deltas — **001 to 032, all applied.** 001–030
+- `db/CATCH_UP_0NN.sql` are deltas — **001 to 033, all applied.** 001–030
   by hand in the SQL editor (verified 2026-09-11); 031 and 032 by
-  `apply.mjs`, 2026-12-03. 028 repaired the missing "Supplier not listed"
+  `apply.mjs`, 2026-12-03, 033 the same night. 028 repaired the missing "Supplier not listed"
   row and 029 made it an invariant a wipe cannot lose. Its diagnosis of WHY
   it was missing was printed with `raise notice` and is therefore lost — §59
 - Write a new `CATCH_UP` **idempotent**, parse it (§5), rehearse it, apply it

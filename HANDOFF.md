@@ -45,6 +45,7 @@ it end to end. Grep for the section you need:
 | Nobody deletes a row except the wipe — CATCH_UP_031 | §63 |
 | Discount or refund on the compose screen — CATCH_UP_032, and the total bar that was never fixed | §64 |
 | Owes us opens its invoices; Void, and Correct under the same number — CATCH_UP_033 | §65 |
+| Every `fixed` overlay portalled (Sheet, Pending's total); the four calendar-failing tests | §66 |
 | The audit from scratch, and what it found | §43 |
 
 ---
@@ -488,15 +489,14 @@ Deactivating covers the real need, and the client agreed.
 `db/apply.mjs`, both in `db/applied.log`).
 
 **Open, small:**
-- **Four tests fail**, under every timezone, before and after §63/§64:
-  `pending.test.tsx` (sticky total, overdue window) and three in
-  `venue.test.tsx` (five-minute correction window). Most likely fixtures
-  dated relative to a "today" that has moved on. Not looked at.
-- **PendingList's total bar** is pinned to the page, not the phone — the
-  bug §64.4 fixed on compose. One-line move to `BottomBar`; read the failing
-  pending test first.
-- **`npm audit`** now reports advisories in dev tooling (vitest mocker,
-  brace-expansion) published since September. Dev-only, not shipped.
+- **`npm audit`** reports advisories in dev tooling (vitest mocker,
+  brace-expansion). Dev-only, never shipped. `npm audit fix` moves vite,
+  vitest and typescript-eslint; do it in a session where somebody is
+  watching, then run the suite under three timezones. §66.3.
+
+**Closed 2026-12-03 (§66):** the four tests that failed on a calendar (now
+dated relative to today), Pending's total bar, and the shared `Sheet`, which
+was drawing Mark paid and the discount sheet off-screen on long pages.
 
 **Confirm the database with `db/verify_catchups.sql`**:
 `node db/apply.mjs db/verify_catchups.sql --read-only` (or paste it into the

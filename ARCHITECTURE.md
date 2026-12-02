@@ -7625,3 +7625,61 @@ correction of the old version refused; a second live invoice with the number
 refused; a blank void reason refused; voiding twice unchanged; and a shop
 login refused. Plus 13 new tests and the "Chosen lines" label renamed to
 **Selected items** at his request.
+
+---
+
+## 66. Overnight, 2026-12-03: the trap swept, and four tests that failed on a calendar
+
+Done with his standing permission for the night (*"push, commit, release
+everything you need to ... look for bugs or anything you can do to improve
+user experience ... unless its something that could be drastic"*).
+
+### 66.1 Every `fixed` thing inside a screen, found and moved
+
+§64.4 found the compose total pinned to the page rather than the phone,
+because `<main class="screen-in">` keeps an identity transform and so
+contains its `fixed` children. A sweep of every `fixed` element and portal
+in `components/` found two more:
+
+- **Pending's sticky total**, the same bar, the same fix: `BottomBar`.
+- **The shared `Sheet`**, which is worse. Mark paid on Pending, the Week and
+  an invoice, and the discount sheet on a Deli invoice, all open from
+  *inside* a screen. Measured at 375×812 in a real browser after scrolling
+  1,200px down a long list: the panel drawn in place sat at **1,639–1,939px,
+  wholly below the screen**, while the sheet's own overflow lock stopped
+  anybody scrolling to it. Portalled, it sat at 512–812px.
+
+`Sheet` now portals into `document.body`, as `ConfirmDialog` and the wipe's
+sheets already did. The add sheets never showed it only because AppChrome
+renders them beside `<main>`. The drawer, the toasts and both floating `+`
+buttons were checked and are outside it. Each fix has a structural test
+(`closest('main')` is null), because jsdom cannot see the visual.
+
+**The rule, for whoever adds the next overlay:** anything `fixed` that is
+rendered by a screen goes through a portal (`BottomBar`, `Sheet`,
+`ConfirmDialog`). Written inline, it will look right on a short page and be
+unreachable on a long one.
+
+### 66.2 The four failures were the calendar, not the code
+
+They had failed since before §63, under every timezone:
+
+- **Three in `venue.test.tsx`**, the five-minute correction window. The row
+  being corrected was due 17 Sep 2026; once that passed, the sheet correctly
+  stopped on "the due date has already passed" before saving. The rows are
+  now dated relative to today (`freshRow()`).
+- **One in `pending.test.tsx`**, "the total moves when you choose Overdue".
+  `makeInvoices` dates its forty rows around FIXTURE_TODAY (28 Aug); the
+  screen asks the real clock. By December every row was overdue, so Overdue
+  filtered nothing. The rows are shifted by the gap.
+
+**Fixtures dated against a fixed day and compared with the real clock are
+a test with an expiry date.** Pin both to the same day, or shift one by the
+other.
+
+### 66.3 Considered and left alone
+
+`npm audit fix` would clear the dev-tool advisories but moves vite, vitest
+and typescript-eslint. That is the whole test and lint toolchain, changed
+unattended, for advisories that never reach a phone. It was left for a
+session where somebody is watching.

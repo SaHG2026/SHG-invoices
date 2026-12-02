@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useFormGuard } from '@/hooks/use-form-guard';
 
 /**
@@ -139,8 +140,24 @@ export function Sheet({ open, title, onClose, children, footer }: SheetProps) {
   }, [open, onClose]);
 
   if (!open) return null;
+  // Opened only by a tap, so always in a browser -- but a sheet rendered open
+  // on the server would have no body to go into, and must not throw there.
+  if (typeof document === 'undefined') return null;
 
-  return (
+  /*
+   * Into `document.body`, not where it is written (2026-12-03).
+   *
+   * `ConfirmDialog` and the wipe's sheets already do this, for the reason
+   * ConfirmDialog gives in full: `<main class="screen-in">` keeps an identity
+   * transform after its animation, which makes it the containing block for a
+   * `fixed inset-0` child. A sheet opened from INSIDE a screen -- Mark paid on
+   * Pending, the Week and an invoice, and the discount sheet on a Deli invoice
+   * -- was therefore laid out against the whole page: on a long list the panel
+   * sat at the bottom of the page, out of sight, while the overflow lock below
+   * stopped anybody scrolling down to it. The add sheets never hit it only
+   * because AppChrome renders them beside <main>, not in it.
+   */
+  return createPortal(
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={title}>
       {/*
         The backdrop is a convenience for mouse and thumb, not a control. It is
@@ -206,6 +223,7 @@ export function Sheet({ open, title, onClose, children, footer }: SheetProps) {
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

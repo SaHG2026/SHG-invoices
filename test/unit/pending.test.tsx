@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ToastProvider } from '@/components/ui/Toast';
-import { BUSINESSES, PROFILES, SUPPLIERS, makeInvoices } from '../fixtures/invoices';
-import { sydneyToday } from '@/lib/date';
+import { BUSINESSES, FIXTURE_TODAY, PROFILES, SUPPLIERS, makeInvoices } from '../fixtures/invoices';
+import { addDays, daysBetween, sydneyToday } from '@/lib/date';
 import { formatCents } from '@/lib/money';
 import { filterByScope } from '@/lib/scope';
 import type { DueWindow } from '@/lib/derive/select';
@@ -23,9 +23,20 @@ import { sumCents } from '@/lib/money';
 
 const TODAY = sydneyToday();
 
-/** Real spread: some overdue, some due today, some later. */
+/**
+ * Real spread: some overdue, some due today, some later -- RELATIVE TO TODAY.
+ *
+ * `makeInvoices` dates its rows around FIXTURE_TODAY (28 Aug 2026), but this
+ * screen asks the real clock what day it is. Once the calendar moved past the
+ * fixtures every row was overdue, "Overdue" filtered nothing, and the test
+ * that the total must move failed for months on a date, not a bug
+ * (2026-12-03). Shifting the rows by the gap keeps the spread the test needs.
+ */
+const SHIFT = daysBetween(FIXTURE_TODAY, TODAY);
 const invoices = makeInvoices(40).map((invoice, i) => ({
   ...invoice,
+  invoice_date: addDays(invoice.invoice_date, SHIFT),
+  due_date: addDays(invoice.due_date, SHIFT),
   created_by: PROFILES[i % PROFILES.length]!.id,
 }));
 
@@ -308,5 +319,22 @@ describe('an unknown scope', () => {
     await screen.findByRole('heading', { name: 'Pending' });
     expect(rowButtons()).toHaveLength(0);
     expect(footerTotal()).toBe(formatCents(0));
+  });
+});
+
+describe('the sticky total stays on the phone, not the page', () => {
+  /*
+   * `<main class="screen-in">` keeps an identity transform after its
+   * animation, which made it the containing block for this `fixed` bar: it
+   * sat under the last row of the list and scrolled away. jsdom does no
+   * layout, so the structural cause is what can be asserted -- the bar is not
+   * inside <main>. Same fix as the compose screen, §64.4.
+   */
+  it('is rendered outside the animated screen', async () => {
+    open();
+    await screen.findByRole('heading', { name: 'Pending' });
+    const footer = document.querySelector('.fixed.inset-x-0.bottom-0');
+    expect(footer).not.toBeNull();
+    expect(footer!.closest('main')).toBeNull();
   });
 });

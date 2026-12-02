@@ -7,6 +7,7 @@ import { useProfiles } from '@/lib/queries/session';
 import { AppChrome, useSydneyToday } from '@/components/app/AppChrome';
 import { InvoiceRow } from '@/components/invoice/InvoiceRow';
 import { MarkPaidSheet } from '@/components/invoice/MarkPaidSheet';
+import { BottomBar } from '@/components/ui/BottomBar';
 import { useTickOff } from '@/hooks/use-tick-off';
 import type { InvoiceRow as Invoice } from '@/lib/types';
 import { formatCents } from '@/lib/money';
@@ -230,11 +231,16 @@ export function PendingList({ scope, due: initialDue = 'all' }: { scope: Scope; 
       {/*
         The sticky total. Spec §7.4: watching this change as you filter is the
         whole point of the screen, so it stays on screen while you scroll.
+
+        Through `BottomBar`, into document.body. Written inline here it was
+        pinned to the bottom of the PAGE, not the phone, by the identity
+        transform `<main class="screen-in">` keeps after its animation -- on
+        a list of forty it sat under the last row and scrolled away, which
+        defeats the one thing this bar is for. §64.4 found it on the compose
+        screen; this is the same fix (2026-12-03). `pr-20` still leaves room
+        for the floating + that sits over its right end.
       */}
-      <div
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-edge bg-card"
-        style={{ paddingBottom: `env(safe-area-inset-bottom, 0px)` }}
-      >
+      <BottomBar>
         <div className="mx-auto flex max-w-[560px] items-center gap-3 px-4 py-3 pr-20">
           <span className="min-w-0 flex-1 text-xs uppercase tracking-widest text-muted">
             {summary.invoice_count} invoice{summary.invoice_count === 1 ? '' : 's'}
@@ -244,7 +250,7 @@ export function PendingList({ scope, due: initialDue = 'all' }: { scope: Scope; 
             {formatCents(summary.total_cents)}
           </span>
         </div>
-      </div>
+      </BottomBar>
       <MarkPaidSheet
         open={paying.length > 0}
         invoices={paying}

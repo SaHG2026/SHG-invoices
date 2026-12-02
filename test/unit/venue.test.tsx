@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ToastProvider } from '@/components/ui/Toast';
 import { PROFILES, SUPPLIERS, VENUE_PROFILE } from '../fixtures/invoices';
 import type { StaffInvoice } from '@/lib/types';
+import { addDays, sydneyToday } from '@/lib/date';
 
 /**
  * The venue accounts — GroceryMate Parramatta and Hurstville. CATCH_UP_010.
@@ -25,6 +26,25 @@ import type { StaffInvoice } from '@/lib/types';
  * error — it is a screen that looks completely fine and is lying.
  * ---------------------------------------------------------------------------
  */
+
+/**
+ * A row entered thirty seconds ago, dated today and due in a fortnight.
+ *
+ * Dated relative to TODAY, not to a fixed day: these rows used to carry the
+ * September dates of the fixtures below, and once 17 Sep had passed the sheet
+ * correctly stopped on "the due date has already passed" before saving --
+ * three tests failed for months on a calendar, not on a bug (2026-12-03).
+ */
+function freshRow(): StaffInvoice {
+  const today = sydneyToday();
+  return {
+    ...rows[0]!,
+    id: 'fresh',
+    invoice_date: today,
+    due_date: addDays(today, 14),
+    created_at: new Date(Date.now() - 30_000).toISOString(),
+  };
+}
 
 const rows: StaffInvoice[] = [
   {
@@ -622,7 +642,7 @@ describe('the five-minute correction window', () => {
   it('offers Edit on a fresh row and not on an old one', async () => {
     mocks.venue = {
       data: [
-        { ...rows[0]!, id: 'fresh', created_at: new Date(Date.now() - 30_000).toISOString() },
+        freshRow(),
         { ...rows[1]!, id: 'old', created_at: '2026-09-02T09:00:00.000Z' },
       ],
       isLoading: false,
@@ -638,7 +658,7 @@ describe('the five-minute correction window', () => {
     mocks.updateInvoice.mockResolvedValue(undefined);
     mocks.findDuplicates.mockResolvedValue([]);
     mocks.venue = {
-      data: [{ ...rows[0]!, id: 'fresh', created_at: new Date(Date.now() - 30_000).toISOString() }],
+      data: [freshRow()],
       isLoading: false,
       isError: false,
     };
@@ -669,7 +689,7 @@ describe('the five-minute correction window', () => {
 
   it('opens pre-filled with what is already on the invoice', async () => {
     mocks.venue = {
-      data: [{ ...rows[0]!, id: 'fresh', created_at: new Date(Date.now() - 30_000).toISOString() }],
+      data: [freshRow()],
       isLoading: false,
       isError: false,
     };
@@ -698,7 +718,7 @@ describe('the five-minute correction window', () => {
       },
     ]);
     mocks.venue = {
-      data: [{ ...rows[0]!, id: 'fresh', created_at: new Date(Date.now() - 30_000).toISOString() }],
+      data: [freshRow()],
       isLoading: false,
       isError: false,
     };
@@ -721,7 +741,7 @@ describe('the five-minute correction window', () => {
     const { onlineManager: om } = await import('@tanstack/react-query');
     om.setOnline(false);
     mocks.venue = {
-      data: [{ ...rows[0]!, id: 'fresh', created_at: new Date(Date.now() - 30_000).toISOString() }],
+      data: [freshRow()],
       isLoading: false,
       isError: false,
     };

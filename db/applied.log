@@ -1,3 +1,4 @@
 {"note":"CATCH_UP_001 to 030 were applied by hand in the Supabase SQL editor before this log existed; all verified ok 2026-09-11 with verify_catchups.sql. From here on, db/apply.mjs appends a line per real run."}
 {"at":"2026-12-02T13:12:27.779Z","file":"CATCH_UP_031.sql","sha":"0143686df925","commit":"af001ce"}
 {"at":"2026-12-02T13:12:30.718Z","file":"CATCH_UP_032.sql","sha":"4e48ac80fe88","commit":"af001ce"}
+{"at":"2026-12-02T13:55:38.223Z","file":"CATCH_UP_033.sql","sha":"3bf455740e21","commit":"f727ae3"}

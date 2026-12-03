@@ -48,6 +48,7 @@ it end to end. Grep for the section you need:
 | Every `fixed` overlay portalled (Sheet, Pending's total); the four calendar-failing tests; the supplier's Outstanding figure opens | §66 |
 | The rehearsal that would have been real — `apply.mjs` and a file's own `commit` | §67 |
 | A version number to say out loud, and `npm run deploy` | §68 |
+| Why there is no demo copy: built, rehearsed, then dropped for Supabase's free-plan limit | §69 |
 | The audit from scratch, and what it found | §43 |
 
 ---

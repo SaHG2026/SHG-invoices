@@ -7795,3 +7795,34 @@ purpose: a test that ran it on a clean tree would release the app.
 
 > An identifier is for two readers: the machine that checks it and the
 > person who has to say it on the phone. Give each its own half.
+
+---
+
+## 69. Why there is no demo copy
+
+2026-12-04. Rabindra asked for a demo copy, *"mostly for you to get me to
+check stuffs"*: somewhere to try a change before Mani sees it.
+
+**Why not a switch inside the live app.** The offline queue and the cached
+screens are kept per web address (TanStack Query, persisted to IndexedDB,
+replayed by `resumePausedMutations`). A switch inside the live app would
+share both, so a demo change made offline could reach the live books later.
+The made-up records would sit in the live database, which has no backup. And
+a switch could only show code that is already live, which is no check at all.
+
+**So it was built as a second copy:** the same code at its own address
+(Vercel project `shg-demo`), its own Supabase database built in live's own
+order, made-up data for five kinds of person, an amber frame, push switched
+off, and guards so that neither copy could reach the other. The database
+build was rehearsed in full in PGlite: 44 of 44 steps, and verify 30 of 30.
+
+**It was dropped before anything was deployed.** Supabase's free plan lets
+one owner run two active projects across all their organisations, and both
+are taken (SHG invoicing and ClockR). Rabindra ruled out every way round it:
+a second Supabase login, the Pro plan, and pausing ClockR. The work is kept
+on the laptop as one patch, `%USERPROFILE%\.shg\shelved-demo-site.patch`,
+made against 616d4d8; `git apply` restores it. The Vercel project `shg-demo`
+was created and has never been deployed to.
+
+> Before building a second copy, check where it will live. The free-plan
+> limit was one page away.

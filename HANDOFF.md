@@ -374,12 +374,14 @@ to J5 complete, Rounds K to K2, the no-delete lock (§63) and discounts on the
 compose screen (§64), Owes us that opens, Void and Correct (§65), the overlay
 fixes and the supplier's Outstanding figure (§66), and `apply.mjs` refusing a
 file's own BEGIN/COMMIT (§67), and the version number in Settings with
-`npm run deploy` (§68). Deployed 2026-12-03 as **Version 122 · `4a3ec7b`**
-and pushed. Anything after `4a3ec7b` on `main` is documentation only, so
-Settings showing "Version 122 · 4a3ec7b" is correct until the next deploy.**
+`npm run deploy` (§68), and the shorter Settings wording (Clear all records,
+Banking details, Hierarchy with an (i)). Deployed 2026-12-04 as
+**Version 125 · `6aca41c`** and pushed. Anything after `6aca41c` on `main` is
+documentation only, so Settings showing "Version 125 · 6aca41c" is correct
+until the next deploy. There is no demo copy (§69).**
 
-**Nothing is waiting on anybody.** 1137 tests, all passing under three
-timezones (2026-12-03). §66.2 has the first fully green run in months.
+**Nothing is waiting on anybody.** 1140 tests passing (2026-12-04; last
+three-timezone run 2026-12-03). §66.2 has the first fully green run in months.
 
 **The app is on Sydney time for everyone, wherever the phone is** (lib/date,
 and the three-timezone run proves it). Mani travels often, so expect these

@@ -354,17 +354,27 @@ Scope queries with `within()`.
 
 ## 6. Where the build has got to
 
-**Live and in daily use. Every database file through `CATCH_UP_032` applied
-and verified (2026-12-03, `verify_catchups.sql` all 29 rows ok). J1 to J5
-complete, Rounds K to K2, the no-delete lock (§63) and discounts on the
-compose screen (§64), Owes us that opens, Void and Correct (§65), and the
-overlay fixes and the supplier's Outstanding figure (§66). Deployed
-2026-12-03 09:39 as `bef09ca` and pushed; anything after it on `main` is
-documentation only, so Settings showing `bef09ca` is correct until the next
-deploy.**
+**Live and in daily use. Every database file through `CATCH_UP_033` applied
+and verified (2026-12-03, `verify_catchups.sql` all 30 rows ok or info). J1
+to J5 complete, Rounds K to K2, the no-delete lock (§63) and discounts on the
+compose screen (§64), Owes us that opens, Void and Correct (§65), the overlay
+fixes and the supplier's Outstanding figure (§66), and `apply.mjs` refusing a
+file's own BEGIN/COMMIT (§67). Deployed 2026-12-03 as `c3b5f6d` and pushed.
+§67 changed only the laptop script, so the app itself is the same as
+`bef09ca`. Anything after `c3b5f6d` on `main` is documentation only, so
+Settings showing `c3b5f6d` is correct until the next deploy.**
 
-**Nothing is waiting on anybody.** 1123 tests, all passing under three
-timezones (2026-12-03) — the first fully green run in months (§66.2).
+**Nothing is waiting on anybody.** 1133 tests, all passing under three
+timezones (2026-12-03). §66.2 has the first fully green run in months.
+
+**An independent review of §63–§66 ran 2026-12-03.** It found the §67 hole,
+which is fixed. Its other findings are listed for Rabindra to decide on,
+none urgent:
+- an owner sees "Undo received" on a voided invoice, which does nothing but
+  says it worked;
+- a queued Void or Correct that the database refuses later vanishes silently;
+- the export lists a corrected invoice's old version too;
+- Correct on an amount-only invoice opens blank.
 
 **The build stamp is a commit, so uncommitted work deploys anonymously.**
 `next.config.ts` takes it from `VERCEL_GIT_COMMIT_SHA` or `git rev-parse

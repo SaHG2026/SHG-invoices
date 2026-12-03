@@ -372,13 +372,23 @@ and verified (2026-12-03, `verify_catchups.sql` all 30 rows ok or info). J1
 to J5 complete, Rounds K to K2, the no-delete lock (§63) and discounts on the
 compose screen (§64), Owes us that opens, Void and Correct (§65), the overlay
 fixes and the supplier's Outstanding figure (§66), and `apply.mjs` refusing a
-file's own BEGIN/COMMIT (§67). Deployed 2026-12-03 as `c3b5f6d` and pushed.
-§67 changed only the laptop script, so the app itself is the same as
-`bef09ca`. Anything after `c3b5f6d` on `main` is documentation only, so
-Settings showing `c3b5f6d` is correct until the next deploy.**
+file's own BEGIN/COMMIT (§67), and the version number in Settings with
+`npm run deploy` (§68). Deployed 2026-12-03 as **Version 122 · `4a3ec7b`**
+and pushed. Anything after `4a3ec7b` on `main` is documentation only, so
+Settings showing "Version 122 · 4a3ec7b" is correct until the next deploy.**
 
-**Nothing is waiting on anybody.** 1133 tests, all passing under three
+**Nothing is waiting on anybody.** 1137 tests, all passing under three
 timezones (2026-12-03). §66.2 has the first fully green run in months.
+
+**The app is on Sydney time for everyone, wherever the phone is** (lib/date,
+and the three-timezone run proves it). Mani travels often, so expect these
+questions:
+- "today", due and overdue follow Sydney's calendar;
+- activity times show Sydney's clock;
+- the greeting follows Sydney's hour;
+- a daily reminder rings at Sydney time.
+
+None of it limits what anyone may do. That depends on role only.
 
 **An independent review of §63–§66 ran 2026-12-03.** It found the §67 hole,
 which is fixed. Its other findings are listed for Rabindra to decide on,

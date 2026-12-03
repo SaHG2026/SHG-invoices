@@ -7693,3 +7693,63 @@ list further down is gone. Rule 4 holds by construction: `outstandingFor`
 sums `status === 'unpaid'`, and the rows inside the card are the same filter.
 Two tests, including that the rows inside the card are exactly the unpaid
 bills and that the figure is their sum.
+
+---
+
+## 67. The rehearsal that would have been real
+
+`db/apply.mjs`, `db/sql-guard.mjs`, `test/unit/sql-guard.test.ts`. 2026-12-03,
+found by the independent review of §63–§66.
+
+`apply.mjs` makes a rehearsal safe by wrapping the file: `begin`, the file,
+`rollback`. **A file with its own `begin; ... commit;` breaks the wrapper.**
+Postgres ignores the file's `begin` with a warning, and the file's `commit`
+commits the script's transaction for real. The rollback afterwards finds
+nothing to undo, and the script printed "Rolled back: the database is
+exactly as it was."
+
+`RESET_TO_CLEAN_SLATE.sql` and `CATCH_UP_009_RESET.sql` are both shaped
+like that, and the script refused them **"except as a rehearsal"**, which
+HANDOFF advertised. So `node db/apply.mjs db/RESET_TO_CLEAN_SLATE.sql
+--rehearse` would have emptied the live ledger. There is no backup (§33.1).
+Two things were checked rather than argued:
+
+- On an in-memory Postgres (PGlite), the script's exact sequence took a table
+  from 5 rows to 0.
+- Read-only against live: the `postgres` login the script uses loads
+  `supautils` only, not `safeupdate` (only `authenticator` does, §61), so
+  nothing would have stopped the file's bare `delete from x;`.
+
+`--read-only` had the same hole. A `commit;` inside the file ends the
+read-only transaction, and everything after it runs for real.
+
+**Three guards now, any one of which is enough:**
+
+1. `RESET`/`WIPE` files are refused in every mode, rehearsal included.
+2. `sql-guard.mjs` refuses any file with top-level transaction control
+   (`begin`, `start transaction`, `commit`, `end`, `rollback`, `abort`,
+   `savepoint`, `release`, `prepare transaction`). The check runs before
+   anything about the connection is read. Comments, strings, quoted names
+   and dollar-quoted bodies are blanked first, so the `begin`/`end` of every
+   `do $$` block and function is not mistaken for one. Over the 47 `.sql`
+   files in the repo it flags exactly four: the two resets, 019, and
+   `verify_refs.sql`.
+3. Right after `begin`, the script sets a value local to its own
+   transaction (`set_config(..., true)`). After the file it reads the value
+   back. If the value is gone, the file ended the transaction: the script
+   exits 3 and says the database may have changed, rather than "rolled
+   back". After a failed file, a `25P02` from the same read proves the
+   transaction was still ours, so "nothing was kept" is true. Proven on
+   PGlite for all six shapes, and on live in a read-only run.
+
+**The rule for whoever writes the next CATCH_UP: never put `begin;` or
+`commit;` in it.** The script already makes the file one transaction, and the
+SQL editor runs a pasted file as one too. 019 has them and is long applied.
+If it ever has to be re-run, take those two lines out first.
+
+Tests: 8, in `sql-guard.test.ts`. Two of them run the script itself, pointed
+at an address where nothing listens, and both are refused before it looks at
+a connection.
+
+> A safety wrapper is only as safe as the thing it wraps is unable to
+> unwrap it. Ask what the contents can do to the container.

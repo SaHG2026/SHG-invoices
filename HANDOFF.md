@@ -46,6 +46,7 @@ it end to end. Grep for the section you need:
 | Discount or refund on the compose screen — CATCH_UP_032, and the total bar that was never fixed | §64 |
 | Owes us opens its invoices; Void, and Correct under the same number — CATCH_UP_033 | §65 |
 | Every `fixed` overlay portalled (Sheet, Pending's total); the four calendar-failing tests; the supplier's Outstanding figure opens | §66 |
+| The rehearsal that would have been real — `apply.mjs` and a file's own `commit` | §67 |
 | The audit from scratch, and what it found | §43 |
 
 ---
@@ -236,7 +237,14 @@ node db/verify_rls.mjs                               # the anon key still sees n
   (transaction pooler) for the pooler host. Same database.
 - TLS is verified against the certificate; the script refuses without it.
 - **It prints `RAISE NOTICE`**, which the SQL editor swallowed (§59).
-- It refuses `RESET`/`WIPE` files outright, except as a rehearsal.
+- It refuses `RESET`/`WIPE` files outright, **in every mode, rehearsal
+  included** — and any file with its own `begin`/`commit`/`rollback`. Until
+  2026-12-03 it allowed the reset file "as a rehearsal", and that file's own
+  `commit;` would have made the rehearsal real: the live ledger emptied, no
+  backup, and the script saying nothing had changed. §67. **Never write
+  `begin;` or `commit;` into a CATCH_UP**: the script already makes the
+  file one transaction. (019 and `verify_refs.sql` have them and are now
+  refused; 019 is long applied.)
 - **A real run appends to `db/applied.log`** (when, file, hash, commit).
   "Has 0NN been run?" is answered there, then confirmed by `verify_catchups`.
 - `db/migrations/` is the source of truth for a fresh install

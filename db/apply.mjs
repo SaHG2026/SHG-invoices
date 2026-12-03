@@ -12,7 +12,8 @@
  * ---------------------------------------------------------------------------
  * The connection string never lives in this project.
  *
- * It is read from %USERPROFILE%\.shg\database-url.txt (or SHG_DATABASE_URL).
+ * It is read from %USERPROFILE%\.shg\db.url (or SHG_DATABASE_URL; the older
+ * database-url.txt is still read if db.url is not there).
  * Outside this folder on purpose: `vercel deploy` uploads whatever is in the
  * folder (there is no .vercelignore), and git is one `add -A` away. The
  * database password is the one key that can do anything, so it is kept
@@ -38,14 +39,33 @@
  *
  * One transaction, like the editor: if any statement fails, nothing in the
  * file is kept.
+ *
+ * ---------------------------------------------------------------------------
+ * The transaction is the script's, and a file may not end it (§67)
+ *
+ * A rehearsal is safe only because the script opens the transaction and
+ * rolls it back. A file carrying its own `begin; ... commit;` commits that
+ * transaction for real, and the rollback then undoes nothing -- so a
+ * "rehearsal" of RESET_TO_CLEAN_SLATE.sql would have emptied the live ledger
+ * and then reported the database untouched. Three guards now, any one of
+ * which is enough:
+ *
+ *  1. The files that empty the ledger are refused in EVERY mode, rehearsal
+ *     included.
+ *  2. A file with top-level transaction control (`begin`, `commit`,
+ *     `rollback`, `end`, ...) is refused before connecting -- `sql-guard.mjs`.
+ *  3. After the file runs, the script checks its own transaction is still the
+ *     one open, and says so loudly if it is not, instead of "rolled back".
+ * ---------------------------------------------------------------------------
  */
 
 import { readFileSync, existsSync, appendFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, basename, resolve } from 'node:path';
 import pg from 'pg';
+import { transactionControl } from './sql-guard.mjs';
 
 const HOME_DIR = join(homedir(), '.shg');
 /*
@@ -76,12 +96,19 @@ if (!file) {
 if (rehearse && readOnly) fail('Choose one of --rehearse and --read-only.');
 
 /*
- * The two files that empty the ledger are refused outright. They exist for a
- * reset before go-live; run from here by a mistyped name they would delete
- * real invoices, and there is no backup (§33.1).
+ * The two files that empty the ledger are refused outright, in EVERY mode.
+ * They exist for a reset before go-live; run from here by a mistyped name they
+ * would delete real invoices, and there is no backup (§33.1).
+ *
+ * "Except as a rehearsal" was the hole (§67): both carry their own
+ * `begin; ... commit;`, so a rehearsal of either would have committed the
+ * deletes for real. Not even a rehearsal now.
  */
-if (/RESET|WIPE/i.test(basename(file)) && !rehearse) {
-  fail(`${basename(file)} empties the ledger. It is not run from this script.`);
+if (/RESET|WIPE/i.test(basename(file))) {
+  fail(
+    `${basename(file)} empties the ledger. It is not run from this script in any mode, ` +
+      'not even --rehearse: its own COMMIT would make a rehearsal real.',
+  );
 }
 
 function connectionString() {
@@ -103,6 +130,27 @@ function connectionString() {
   return line;
 }
 
+const sql = readFileSync(file, 'utf8');
+const hash = createHash('sha256').update(sql).digest('hex').slice(0, 12);
+
+/*
+ * Refused before anything about the connection is even read: a file that
+ * opens or ends a transaction of its own. The script makes the file one
+ * transaction already; a `commit` inside it would commit the script's
+ * transaction for real, in a rehearsal and a read-only run as much as in a
+ * real one. §67, sql-guard.mjs.
+ */
+const control = transactionControl(sql);
+if (control.length > 0) {
+  fail(
+    `${basename(file)} starts or ends a transaction itself:\n` +
+      control.map((entry) => `  line ${entry.line}: ${entry.statement}`).join('\n') +
+      '\n\nThis script already runs the whole file as ONE transaction (and rolls it back\n' +
+      'for --rehearse and --read-only). A COMMIT inside the file would commit for real\n' +
+      'even in a rehearsal. Take those lines out of the file; nothing else is needed.',
+  );
+}
+
 if (!existsSync(CA_FILE)) {
   fail(
     `No ${CA_FILE}.\n` +
@@ -110,9 +158,6 @@ if (!existsSync(CA_FILE)) {
       'Download certificate, and save it there under that name.',
   );
 }
-
-const sql = readFileSync(file, 'utf8');
-const hash = createHash('sha256').update(sql).digest('hex').slice(0, 12);
 
 /*
  * The URL is parsed by hand into its parts rather than handed to pg as a
@@ -158,14 +203,97 @@ try {
   fail(`Could not connect: ${error.message}`);
 }
 
+/** One line in db/applied.log for a real run: when, which file, its hash, the commit. */
+function record(note) {
+  let commit = 'unknown';
+  try {
+    commit = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim();
+  } catch {
+    /* not fatal: the log still says when and which file */
+  }
+  appendFileSync(
+    LOG_FILE,
+    JSON.stringify({
+      at: new Date().toISOString(),
+      file: basename(resolve(file)),
+      sha: hash,
+      commit,
+      ...(note ? { note } : {}),
+    }) + '\n',
+  );
+}
+
+/*
+ * Guard 3 (§67). A value set for THIS transaction only (`set_config(..., true)`
+ * is SET LOCAL). While the script's transaction is open it reads back; once
+ * anything has committed or rolled it back, it is gone. So after the file has
+ * run, the script can tell whether the transaction it is about to roll back
+ * is still the one it opened -- rather than announcing "rolled back" over a
+ * commit that already happened. Guard 2 should make this unreachable; this is
+ * for a file shaped in some way the scanner did not foresee.
+ */
+const marker = randomUUID();
+
+/** true: ours and open. 'aborted': ours, failed, so a rollback undoes all of it.
+ *  false: gone -- the file ended it. null: could not tell. */
+async function stillOurs() {
+  try {
+    const { rows } = await client.query(
+      "select current_setting('shg.apply_run', true) as marker",
+    );
+    return rows[0]?.marker === marker;
+  } catch (probe) {
+    // 25P02: "current transaction is aborted" -- which proves it is still ours.
+    return probe.code === '25P02' ? 'aborted' : null;
+  }
+}
+
+function transactionLost(known, error) {
+  console.error(
+    known
+      ? '\n!!! THE FILE ENDED THIS SCRIPT\'S TRANSACTION ITSELF.\n' +
+          '    Whatever it did before that point was COMMITTED, even in --rehearse or\n' +
+          '    --read-only. This was NOT a rehearsal and the database may have changed.'
+      : '\n!!! Could not confirm the transaction was still the one this script opened.\n' +
+          '    Treat the database as possibly changed.',
+  );
+  if (error) console.error(`    ${error.message}`);
+  console.error('    Check it:  node db/apply.mjs db/verify_catchups.sql --read-only\n');
+  if (!rehearse && !readOnly) {
+    record(known ? 'the file ended the transaction itself' : 'transaction not confirmed');
+  }
+  process.exit(3);
+}
+
 let results;
+let fileStarted = false;
 try {
   await client.query(readOnly ? 'begin read only' : 'begin');
+  await client.query(`select set_config('shg.apply_run', '${marker}', true)`);
+  fileStarted = true;
   results = await client.query(sql);
+  fileStarted = false;
+
+  const open = await stillOurs();
+  if (open !== true) {
+    await client.query('rollback').catch(() => {});
+    await client.end();
+    transactionLost(open === false);
+  }
+
   await client.query(rehearse || readOnly ? 'rollback' : 'commit');
 } catch (error) {
+  /*
+   * A statement in the file failed. Normally the script's transaction is
+   * still open and marked failed, and the rollback undoes every statement.
+   * If the file had ended the transaction before failing, what came before
+   * the failure is already kept -- and "nothing was kept" would be a lie.
+   */
+  const open = fileStarted ? await stillOurs() : 'aborted';
   await client.query('rollback').catch(() => {});
   await client.end();
+  if (fileStarted && open !== 'aborted' && open !== true) transactionLost(open === false, error);
+
   console.error(`REFUSED — nothing in the file was kept.\n  ${error.message}`);
   if (error.detail) console.error(`  detail: ${error.detail}`);
   if (error.hint) console.error(`  hint: ${error.hint}`);
@@ -191,21 +319,7 @@ if (rehearse) {
 } else if (readOnly) {
   console.log('\nRead only. Nothing was changed.');
 } else {
-  let commit = 'unknown';
-  try {
-    commit = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim();
-  } catch {
-    /* not fatal: the log still says when and which file */
-  }
-  appendFileSync(
-    LOG_FILE,
-    JSON.stringify({
-      at: new Date().toISOString(),
-      file: basename(resolve(file)),
-      sha: hash,
-      commit,
-    }) + '\n',
-  );
+  record();
   console.log(`\nApplied and committed in the database. Recorded in db/applied.log.`);
 }
 

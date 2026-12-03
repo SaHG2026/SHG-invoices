@@ -47,6 +47,7 @@ it end to end. Grep for the section you need:
 | Owes us opens its invoices; Void, and Correct under the same number — CATCH_UP_033 | §65 |
 | Every `fixed` overlay portalled (Sheet, Pending's total); the four calendar-failing tests; the supplier's Outstanding figure opens | §66 |
 | The rehearsal that would have been real — `apply.mjs` and a file's own `commit` | §67 |
+| A version number to say out loud, and `npm run deploy` | §68 |
 | The audit from scratch, and what it found | §43 |
 
 ---
@@ -191,18 +192,30 @@ scratch HTML page to look at them.
 ### Deploying — and the trap that cost two rounds
 
 ```bash
-npx vercel deploy --prod --yes
+npm run deploy
 ```
 
-**Check the output says `Aliased`.** And know what this command actually does:
-it ships **whatever is on disk right now**. There is no git connection, so it
-cannot know about commits made after you last ran it, and it will not warn you.
+**Since 2026-12-03 this is the only way to release** (`scripts/deploy.mjs`,
+ARCHITECTURE §68). It runs `npx vercel deploy --prod --yes` for you, and it:
+- refuses if anything is uncommitted;
+- passes the version number in, because Vercel's build cannot count commits;
+- fails loudly if the output never says `Aliased`.
+
+A bare `npx vercel deploy` still works, but Settings then shows
+"Build <commit>" with no number.
+
+Know what the underlying command does: it ships **whatever is on disk right
+now**. There is no git connection, so it cannot know about commits made after
+you last ran it, and it will not warn you.
 
 A deploy silently left the site a commit behind and two rounds went on "it
 still shows the old message" before anybody checked. So:
 
-**The app carries its build id. Settings shows it, last on the page.** After
-deploying, open Settings and confirm it matches `git rev-parse --short HEAD`.
+**The app carries its build id. Settings shows it, last on the page**, as
+"Version 122 · 1a2b3c4". The number is the count of commits
+(`git rev-list --count HEAD`), so it is something to say out loud, and a
+newer release always has a bigger one. The code after it is the commit. After
+deploying, open Settings and confirm both match what the script printed.
 That question is now five seconds, not an investigation.
 
 Auto-deploy via `vercel git connect` was considered and **deliberately not
@@ -382,7 +395,8 @@ none urgent:
 showed the *previous* commit while carrying the new code — §6's trap running
 backwards, and the five-second "did my deploy land?" check answered a
 question nobody had asked. **Commit before deploying, always**, or the stamp
-is worse than useless.
+is worse than useless. `npm run deploy` now refuses an uncommitted tree
+(§68).
 
 Phases 1–7, the venue accounts (§34), then eight rounds of feedback:
 

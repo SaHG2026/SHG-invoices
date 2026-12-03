@@ -32,11 +32,39 @@ function buildStamp(): string {
   }
 }
 
+/**
+ * Which version this is, as a number a person can say. ARCHITECTURE §68.
+ *
+ * The commit above names the exact code but cannot be said out loud, and
+ * does not say which of two builds is newer. This is the count of commits,
+ * so every release has a bigger one than the last.
+ *
+ * Vercel builds without the git history, so on Vercel the count can only be
+ * made on the laptop: `npm run deploy` passes it in as a build variable. A
+ * local `next build` or `next dev` counts for itself. Anywhere else, or in a
+ * shallow copy whose count would be too low, there is no number, and Settings
+ * says "Build <commit>" as it did before.
+ */
+function buildNumber(): string {
+  const given = process.env.NEXT_PUBLIC_BUILD_NUMBER;
+  if (given) return /^\d+$/.test(given) ? given : '';
+
+  const git = (args: string) =>
+    execSync(`git ${args}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    if (git('rev-parse --is-shallow-repository') === 'true') return '';
+    return git('rev-list --count HEAD');
+  } catch {
+    return '';
+  }
+}
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   typedRoutes: true,
   env: {
     NEXT_PUBLIC_BUILD_STAMP: buildStamp(),
+    NEXT_PUBLIC_BUILD_NUMBER: buildNumber(),
   },
 };
 

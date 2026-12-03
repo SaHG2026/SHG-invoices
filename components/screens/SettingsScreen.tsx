@@ -28,6 +28,7 @@ import { formatTime, isTimeStr } from '@/lib/date';
 import { clearAllLockState, hasPin, pinAvailable } from '@/lib/pin';
 import { isFullMember, isOwner, isStaff, STAFF_HOME, TIER_LABEL } from '@/lib/staff';
 import { PIN_LENGTH, SALES_INVOICE_CODES } from '@/lib/constants';
+import { buildLabel } from '@/lib/build-label';
 
 /**
  * Settings.
@@ -459,10 +460,11 @@ export function SettingsScreen() {
         
         Deliberately the last thing on the page and deliberately dull. Nobody
         needs it until somebody asks "did that go out", and then it is the
-        whole answer.
+        whole answer. "Version 122 · 1a2b3c4": a number to say, then the
+        commit to check (§68).
       */}
       <p className="mt-6 text-center text-xs text-muted">
-        Build {process.env.NEXT_PUBLIC_BUILD_STAMP ?? 'dev'}
+        {buildLabel(process.env.NEXT_PUBLIC_BUILD_NUMBER, process.env.NEXT_PUBLIC_BUILD_STAMP)}
       </p>
     </AppChrome>
   );

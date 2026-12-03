@@ -359,6 +359,20 @@ describe('signing out', () => {
   });
 });
 
+describe('which build this is', () => {
+  // The last line of the page: a number to say, then the commit. ARCHITECTURE §68.
+  it('says the version number, then the commit', () => {
+    vi.stubEnv('NEXT_PUBLIC_BUILD_NUMBER', '122');
+    vi.stubEnv('NEXT_PUBLIC_BUILD_STAMP', 'c3b5f6d');
+    try {
+      open();
+      expect(screen.getByText('Version 122 · c3b5f6d')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe('notifications on this device', () => {
   /*
    * ARCHITECTURE §28.4: build the capability, then stop. The client's

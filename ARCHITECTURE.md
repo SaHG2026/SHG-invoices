@@ -7753,3 +7753,45 @@ a connection.
 
 > A safety wrapper is only as safe as the thing it wraps is unable to
 > unwrap it. Ask what the contents can do to the container.
+
+## 68. A version number to say out loud
+
+`next.config.ts`, `lib/build-label.ts`, `scripts/deploy.mjs`,
+`test/unit/build-label.test.ts`. 2026-12-03, asked for by Rabindra: *"would
+be easier to reference other numbers."*
+
+The last line of Settings said `Build c3b5f6d`. That is the commit, which is
+exact, but nobody can say it out loud, and it does not show which of two
+builds is newer. It now says **`Version 122 · 1a2b3c4`**. The number is
+`git rev-list --count HEAD`, the count of commits, so it goes up by itself
+with every release and nobody has to remember to bump it. The commit stays
+after it, because the commit is what the stamp was added for: proving which
+code is running.
+
+**The number has to be counted on the laptop.** The app is deployed with
+the Vercel CLI, which uploads the files without `.git`. Vercel passes the
+commit through (`VERCEL_GIT_COMMIT_SHA`) but not the history, so a count
+made on Vercel's build machine is impossible. So `npm run deploy`
+(`scripts/deploy.mjs`) counts, then runs `vercel deploy --prod --yes
+--build-env NEXT_PUBLIC_BUILD_NUMBER=<count>`. `next.config.ts` takes the
+number from there. For a local `next build` or `next dev` it counts for
+itself. It never trusts a shallow copy, whose count would be too low.
+
+The script also does two things the handoff used to leave to memory. It
+refuses an uncommitted tree, because the stamp is the commit (HANDOFF §6:
+Round K was deployed uncommitted and the stamp named the wrong code). And
+it fails if Vercel never says `Aliased`.
+
+A bare `npx vercel deploy` still works. Settings then says `Build <commit>`
+exactly as before, so a missing number is visible, not wrong.
+
+Numbers skip. A documentation-only commit after a deploy, such as "the
+handoff names what is live", counts too. Only the order matters: a later
+release always has a larger number.
+
+Tests: 4. Three in `build-label.test.ts`, and one in `settings.test.tsx`
+that renders the screen with both values set. The deploy script has none on
+purpose: a test that ran it on a clean tree would release the app.
+
+> An identifier is for two readers: the machine that checks it and the
+> person who has to say it on the phone. Give each its own half.

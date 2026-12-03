@@ -70,11 +70,12 @@ export function WipeSection() {
 
   return (
     <section className="mb-4 rounded-sm border border-edge bg-card p-4">
-      <p className="mb-1 text-xs uppercase tracking-widest text-muted">Start again</p>
-      <p className="mb-3 text-sm text-muted">
-        Empties every invoice, supplier, customer and product. Keeps the six logins, the four
-        businesses, and everybody’s settings. It cannot be undone.
-      </p>
+      {/*
+        One button and no heading or paragraph, at Rabindra's ask (2026-12-03):
+        "Start again" was renamed to what the button does, and what it clears
+        moved into the first pop-up, where it is read at the moment it matters.
+        The four steps behind the button are unchanged.
+      */}
 
       {/*
         Not styled as a danger button, and that is deliberate.
@@ -200,14 +201,15 @@ const POINT = 'border-t border-hairline py-3 text-base leading-snug text-ink fir
  * -------------------------------------------------------------------------- */
 
 /**
- * The first step is a warning about OTHER PHONES, not about this one.
+ * What it clears, then what it cannot reach.
  *
- * `RESET_TO_CLEAN_SLATE.sql` §1 spends its first screen on this and it was the
- * right thing to lead with: every phone can be holding work that has not been
- * sent, that queue does not know the wipe happened, and it will send
- * afterwards — leaving one invoice in an otherwise empty ledger. The wipe
- * clears the queue on the device that runs it and **cannot reach anybody
- * else's**.
+ * It led with other phones until 2026-12-03. Then the section's own paragraph
+ * was cut, at Rabindra's ask, and what the button clears moved here, first.
+ * The warning about other phones stays, shortened: every phone can be holding
+ * work that has not been sent, that queue does not know the wipe happened,
+ * and it will send afterwards, leaving one invoice in an otherwise empty
+ * ledger. The wipe clears the queue on the device that runs it and **cannot
+ * reach anybody else's**.
  *
  * This device's own count is shown live, because it is the one number the app
  * can actually answer. A wipe pressed with something still waiting here would
@@ -228,20 +230,15 @@ function WarnStep({
   const blocked = queued > 0 || !online;
 
   return (
-    <Sheet title="Before you clear anything" onCancel={onCancel}>
+    <Sheet title="Clear all records?" onCancel={onCancel}>
       <ul>
         <li className={POINT}>
-          Every phone can be holding invoices that haven’t been sent yet. This clears the ones on{' '}
-          <strong>this</strong> phone and cannot reach anybody else’s — anything still waiting on
-          another phone will arrive afterwards, into an empty ledger.
+          This deletes every invoice, supplier, customer and product. Logins, businesses and
+          settings stay. It cannot be undone.
         </li>
         <li className={POINT}>
-          Everybody should open the app with signal and wait for the number beside the wifi symbol
-          to disappear before you do this.
-        </li>
-        <li className={POINT}>
-          Afterwards, everyone should close the app completely and reopen it. It will show old
-          invoices for a few seconds — that is a stale picture, not a failed wipe.
+          It cannot reach anybody else’s phone. Make sure everyone’s has sent everything first, or
+          it will arrive afterwards.
         </li>
       </ul>
 

@@ -114,10 +114,8 @@ export function ExportSection() {
 
   return (
     <section className="mb-4 rounded-sm border border-edge bg-card p-4">
-      <p className="mb-1 text-xs uppercase tracking-widest text-muted">Export</p>
-      <p className="mb-3 text-sm text-muted">
-        A spreadsheet of what has been logged. Leave the dates empty for everything.
-      </p>
+      {/* No sentence under the heading (2026-12-03): From and To say it. */}
+      <p className="mb-2 text-xs uppercase tracking-widest text-muted">Export</p>
 
       <div className="flex gap-2">
         <label className="min-w-0 flex-1">

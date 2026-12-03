@@ -192,7 +192,7 @@ describe('who you are', () => {
      * could never have carried this: Milan and Sujan are both managers.
      *
      * Scoped to the identity card, because the word is legitimate elsewhere
-     * on this screen now: "Who can do what" is ABOUT the roles, and says so.
+     * on this screen now: "Hierarchy" is ABOUT the roles, and says so.
      * The rule was never "never print the word", it is that the line under
      * somebody's name is their job.
      */
@@ -615,14 +615,23 @@ describe('the wipe', () => {
     expect(screen.getByRole('alertdialog').closest('main')).toBeNull();
   });
 
-  it('leads with what it cannot reach, not with what it deletes', () => {
+  it('is one button, with what it clears said in the pop-up rather than on the page', () => {
+    // Rabindra's ask, 2026-12-03: no heading and no paragraph on the page.
+    open();
+    expect(screen.queryByText('Start again')).not.toBeInTheDocument();
+    expect(screen.queryByText(/deletes every invoice/)).not.toBeInTheDocument();
+  });
+
+  it('says what it clears, then what it cannot reach', () => {
     /*
-     * RESET_TO_CLEAN_SLATE.sql spends its first screen on other phones' unsent
-     * work, and that was the right thing to lead with: the queue does not know
-     * the wipe happened and will send afterwards.
+     * The second still matters: another phone's queue does not know the wipe
+     * happened and will send afterwards (RESET_TO_CLEAN_SLATE.sql §1).
      */
     start();
-    expect(screen.getByText(/cannot reach anybody else/)).toBeInTheDocument();
+    const sheet = within(screen.getByRole('alertdialog', { name: 'Clear all records?' }));
+    expect(sheet.getByText(/deletes every invoice, supplier, customer and product/)).toBeInTheDocument();
+    expect(sheet.getByText(/cannot be undone/)).toBeInTheDocument();
+    expect(sheet.getByText(/cannot reach anybody else/)).toBeInTheDocument();
   });
 
   it('refuses outright while this phone still has something to send', () => {
@@ -1036,6 +1045,15 @@ describe('preview', () => {
     fireEvent.click(screen.getByRole('button', { name: /Change Milan/ }));
     await screen.findByRole('group', { name: /Role for Milan/ });
     await write(OUT.replace(/\.html$/, '-roles.html'), view.container.innerHTML);
+    view.unmount();
+  });
+
+  /* Hierarchy with its (i) open: an inline panel the base page cannot show. */
+  it.skipIf(!OUT)('snapshot of who does what', async () => {
+    mocks.who = profile;
+    const view = open();
+    fireEvent.click(screen.getByRole('button', { name: 'Who does what' }));
+    await write(OUT.replace(/\.html$/, '-hierarchy.html'), view.container.innerHTML);
     view.unmount();
   });
 

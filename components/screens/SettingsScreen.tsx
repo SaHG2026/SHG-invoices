@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import type { Route } from 'next';
 import type { Business, Profile } from '@/lib/types';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { AppChrome } from '@/components/app/AppChrome';
 import { PushSwitch } from '@/components/app/PushSwitch';
 import { PasswordChange } from '@/components/app/PasswordChange';
@@ -376,7 +376,9 @@ export function SettingsScreen() {
         )}
       </section>
 
-      <section className="rounded-sm border border-edge bg-card p-4">
+      {/* mb-4 like every other card: without it, Clear all records sat
+          flush against this one (found 2026-12-03). */}
+      <section className="mb-4 rounded-sm border border-edge bg-card p-4">
         <p className="mb-1 text-xs uppercase tracking-widest text-muted">Account</p>
 
         <PasswordChange />
@@ -482,6 +484,13 @@ type Tier = 'owner' | 'manager' | 'assistant';
  */
 const TIERS: readonly Tier[] = ['owner', 'manager', 'assistant'];
 
+/** Who does what, behind the (i) on Hierarchy. In the order of `TIERS`. */
+const HIERARCHY: readonly [Tier, string][] = [
+  ['owner', 'Everything, including marking bills paid, recording money received and changing this list.'],
+  ['manager', 'Reviews, edits and voids invoices, and looks after suppliers, customers and products. Cannot mark anything paid.'],
+  ['assistant', 'Logs invoices, nothing more.'],
+];
+
 /**
  * The tier a row is showing.
  *
@@ -569,6 +578,8 @@ function RoleSection({ me }: { me: Profile }) {
   const [changing, setChanging] = useState<{ person: Profile; to: Tier } | null>(null);
   const [suspending, setSuspending] = useState<Profile | null>(null);
   const setActive = useSetUserActive();
+  const [explaining, setExplaining] = useState(false);
+  const explainedId = useId();
 
   const owners = team.filter((person) => person.role === 'owner');
 
@@ -614,12 +625,43 @@ function RoleSection({ me }: { me: Profile }) {
 
   return (
     <section className="mb-4 rounded-sm border border-edge bg-card p-4">
-      <p className="mb-1 text-xs uppercase tracking-widest text-muted">Who can do what</p>
-      <p className="mb-3 text-sm text-muted">
-        An owner marks bills paid, records money received, and changes this list. A manager does
-        everything else — reviewing, editing, voiding, suppliers, customers and invoices. An
-        assistant logs invoices and nothing more.
-      </p>
+      {/*
+        "Hierarchy", with who does what behind an (i), at Rabindra's ask
+        (2026-12-03). The explanation was a paragraph read every visit by the
+        one person who already knows it. Shut by default, and the button says
+        whether it is open (aria-expanded).
+      */}
+      <div className="mb-1 flex items-center justify-between">
+        <p className="text-xs uppercase tracking-widest text-muted">Hierarchy</p>
+        <button
+          type="button"
+          onClick={() => setExplaining((shown) => !shown)}
+          aria-expanded={explaining}
+          aria-controls={explainedId}
+          aria-label="Who does what"
+          /* A 44px target around a 24px mark, pulled into the heading's line
+             so the row is no taller than the heading. */
+          className="touch -my-3 -mr-3 flex items-center justify-center text-action"
+        >
+          <span
+            aria-hidden
+            className="flex h-6 w-6 items-center justify-center rounded-full border border-current text-xs font-medium"
+          >
+            i
+          </span>
+        </button>
+      </div>
+
+      {explaining ? (
+        <dl id={explainedId} className="mb-3 mt-2 rounded-sm bg-action-bg px-3 py-2 text-sm">
+          {HIERARCHY.map(([tier, does]) => (
+            <div key={tier} className="py-1">
+              <dt className="inline font-medium text-ink">{TIER_LABEL[tier]}: </dt>
+              <dd className="inline text-ink">{does}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
 
       <ul>
         {team.map((person) => {
@@ -837,10 +879,14 @@ function InvoiceDocumentSection() {
 
   return (
     <section className="mb-4 rounded-sm border border-edge bg-card p-4">
-      <p className="mb-1 text-xs uppercase tracking-widest text-muted">On your invoices</p>
+      {/* Renamed from "On your invoices" and cut to one line, at Rabindra's
+          ask (2026-12-03). The business is named, so it is clear whose
+          invoices these are. */}
+      <p className="mb-1 text-xs uppercase tracking-widest text-muted">Banking details</p>
       <p className="mb-3 text-sm text-muted">
-        Printed on every invoice you issue, exactly as you type it. Changing these changes what a
-        reprint says, including on invoices already sent.
+        {issuers.length === 1 && issuers[0]
+          ? `Your banking details that will appear on ${issuers[0].name} invoices.`
+          : 'Your banking details that will appear on your invoices.'}
       </p>
       {issuers.map((business) => (
         <IssuerForm

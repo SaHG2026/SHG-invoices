@@ -307,7 +307,7 @@ describe('one invoice, opened', () => {
 
 describe('who can do what', () => {
   function roleList() {
-    return screen.getByText('Who can do what').closest('section')!;
+    return screen.getByText('Hierarchy').closest('section')!;
   }
 
   it('is not shown to a manager at all', () => {
@@ -315,7 +315,25 @@ describe('who can do what', () => {
     // non-owner before it looks at anything else.
     mocks.who.current = MILAN;
     settings();
-    expect(screen.queryByText('Who can do what')).not.toBeInTheDocument();
+    expect(screen.queryByText('Hierarchy')).not.toBeInTheDocument();
+  });
+
+  it('keeps who does what behind the (i), shut until tapped', () => {
+    // Rabindra's ask, 2026-12-03: "Hierarchy", no explanation on the page.
+    settings();
+    const list = within(roleList());
+    const info = list.getByRole('button', { name: 'Who does what' });
+    expect(info).toHaveAttribute('aria-expanded', 'false');
+    expect(list.queryByText(/Logs invoices, nothing more/)).not.toBeInTheDocument();
+
+    fireEvent.click(info);
+    expect(info).toHaveAttribute('aria-expanded', 'true');
+    expect(list.getByText(/marking bills paid/)).toBeInTheDocument();
+    expect(list.getByText(/Cannot mark anything paid/)).toBeInTheDocument();
+    expect(list.getByText(/Logs invoices, nothing more/)).toBeInTheDocument();
+
+    fireEvent.click(info);
+    expect(list.queryByText(/Logs invoices, nothing more/)).not.toBeInTheDocument();
   });
 
   it('lists the people who run the businesses, and nobody else', () => {
@@ -548,7 +566,7 @@ describe('who can do what', () => {
 
 describe('what is printed on an invoice', () => {
   function documentSection() {
-    return screen.getByText('On your invoices').closest('section')!;
+    return screen.getByText('Banking details').closest('section')!;
   }
 
   it('is not offered to a manager', () => {
@@ -556,7 +574,17 @@ describe('what is printed on an invoice', () => {
     // would be a form that cannot save. Notes §6.
     mocks.who.current = MILAN;
     settings();
-    expect(screen.queryByText('On your invoices')).not.toBeInTheDocument();
+    expect(screen.queryByText('Banking details')).not.toBeInTheDocument();
+  });
+
+  it('says in one line whose invoices these details go on', () => {
+    // Rabindra's ask, 2026-12-03, naming the business that issues them.
+    settings();
+    expect(
+      within(documentSection()).getByText(
+        'Your banking details that will appear on Deli Delights invoices.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('asks only about the businesses that issue invoices', () => {
